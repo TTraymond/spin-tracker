@@ -14388,6 +14388,129 @@ onmessage=e=>{const j=e.data;postMessage({key:j.key,r:mc(j.h,j.v,j.b,j.n)});};`;
             };
             hudTab = hudFmtNow(); paint(); }
 
+        // ===================== 119. ERGONOMIE : nettoyage, 5 espaces, fiche joueur unique, recherche globale, réglages, écrans épinglés =====================
+        // ---------- LOT 1 : doublons et anciens modes retirés de l'affichage, Accueil plus léger, réglages inclus dans la sauvegarde ----------
+        { const st = document.createElement('style'); st.textContent = '#arxBlk_hud,#arxBlk_auto,#fs-hud,[data-gtmode="0"]{display:none!important}'; document.head.appendChild(st); }
+        // stats 3-way ⟷ HU : gardées dans Adversaires, plus calculées sur l'Accueil
+        { const _fs = fsRender; fsRender = function (id) { if (id === 'fs-hud') return; return _fs.apply(this, arguments); }; }
+        // synthèse des fréquences : calculée seulement quand on l'ouvre (elle est rangée dans Analyse leaks)
+        { const _rs = renderSyn; renderSyn = function () { const d = document.getElementById('lkSynBox'); if (d && !d.open) return; return _rs.apply(this, arguments); }; }
+        // carte Arcade : elle reste dans S'entraîner > Arcade (et le Coach la propose), plus en tête de l'Accueil ni de l'Analyse 3 min
+        { const _ap = arxPaintBlock; arxPaintBlock = function (tab) { if (tab === 'hud' || tab === 'auto') { ['hud', 'auto'].forEach(t => { const b = document.getElementById('arxBlk_' + t); if (b) b.remove(); }); return; } return _ap.apply(this, arguments); }; }
+        // l'Accueil s'affiche d'abord, les cartes lourdes se remplissent juste après
+        { const _ch = chHud; chHud = function (h) { const a = arguments, self = this; clearTimeout(chHud._t); chHud._t = setTimeout(() => { try { _ch.apply(self, a); } catch (e) { console.error('chHud', e); } }, 60); }; }
+        // Simulateur (ancien) : remplacé par le Mode table
+        { const M = NV_M.find(m => m.tabs[0][0] === 'mtab'); if (M) { M.tabs = [['mtab', '📱 Mode table']]; M.hint = 'Table tactile : grille préflop et flop contre un adversaire précis'; NAV_TAB.mtab = [M.lab, M.hint]; }
+            NAV.forEach(g => { const i = g.tabs.indexOf('sim'); if (i >= 0) g.tabs.splice(i, 1); }); const b = document.querySelector('.tab-btn[data-tab="sim"]'); if (b) { b.classList.add('hidden'); b.dataset.nvHide = '1'; } }
+        { const _nb = nvBar; nvBar = function (M, t) { if (M.tabs.length < 2) { const s = document.getElementById('tab-' + t), b = s && s.querySelector(':scope > .nvseg'); if (b) b.remove(); return; } return _nb.apply(this, arguments); }; }
+        // sauvegarde : les réglages gardés dans le navigateur (HUD, stats perso, Leak Finder, fiche joueur, rakeback, filtres…) partent avec la BDD
+        { const _bk = bkExtra; bkExtra = async function () { const o = await _bk.apply(this, arguments); try { const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k); if (k && v != null && v.length < 300000 && !/^(lf|_|debug)/.test(k)) ls[k] = v; } ['lf_cfg'].forEach(k => { const v = localStorage.getItem(k); if (v != null) ls[k] = v; }); o.__ls = ls; } catch (e) { } return o; }; }
+        { const _br = bkRestore; bkRestore = async function (x, merge) { if (x && x.__ls && typeof x.__ls === 'object') { try { for (const k in x.__ls) if (!merge || localStorage.getItem(k) == null) localStorage.setItem(k, x.__ls[k]); } catch (e) { } const { __ls, ...rest } = x; x = rest; } return _br.call(this, x, merge); }; }
+
+        // ---------- LOT 2 : 5 espaces ----------
+        const UX_NAV = [
+            { id: 'home', lab: '🏠 Séance', hint: 'Avant, pendant et après ta session', tabs: ['hud', 'auto'] },
+            { id: 'res', lab: '📈 Résultats', hint: 'Spins en €, courbe, progression, ta carte et tes mains', tabs: ['spins', 'evo', 'hands'] },
+            { id: 'lk', lab: '🩹 Mes leaks', hint: 'Leak Finder, analyse spot par spot, textures de flop', tabs: ['lfx', 'leaks', 'tx'] },
+            { id: 'opp', lab: '🕵️ Adversaires', hint: 'Field, fiches joueurs, plans de jeu et Mode table', tabs: ['field', 'mtab'] },
+            { id: 'learn', lab: '🎓 Travailler', hint: 'Entraînement, Postflop Lab, ranges et solveur', tabs: ['train', 'lab', 'pf'] }];
+        Object.assign(NAV_TAB, { hud: ['☀️ Avant la séance', 'Ton profil, ton chantier, aujourd\'hui, tes stats clés'], auto: ['🕐 Après la séance', 'Analyse en 3 min : top leaks, coût, mains clés, débrief'],
+            lfx: ['🎯 Leak Finder', 'Diagnostic et synthèse : où tu perds, contre qui, par rapport à ta charte ou au field'], leaks: ['🔍 Spot par spot', 'Préflop vs ta charte, toi vs field, Fish / Reg, arbre de décision'], tx: ['🃏 Textures de flop', 'Ton jeu au flop sur 8 familles'], hands: ['📼 Mains', 'Toutes tes mains, notes, favoris, replayer'] });
+        { // Leak Finder : page à part entière dans « Mes leaks » (il quitte le Postflop Lab)
+            const g = LABG.find(x => x.k === 'lose'); if (g) { const i = g.s.findIndex(s => s[0] === 'lf'); if (i >= 0) g.s.splice(i, 1); } if (LAB.seg === 'lf') LAB.seg = 'tree';
+            try { if (typeof LABN !== 'undefined' && LABN.last && LABN.last.lose === 'lf') LABN.last.lose = 'tree'; } catch (e) { }
+            const ref = document.getElementById('tab-leaks'); if (ref && !document.getElementById('tab-lfx')) ref.insertAdjacentHTML('beforebegin', `<section id="tab-lfx" class="hidden space-y-4"><div class="pc flex flex-wrap items-center gap-2"><span class="text-sm text-slate-300 mr-auto">Postflop, ligne par ligne :</span><button data-uxlab="tree" class="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm font-bold">🌳 Arbre de tes lignes</button><button data-uxlab="leak" class="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm font-bold">🩹 Value ratée & bluffs abandonnés</button></div><div class="pc"><div id="lfBox"></div></div></section>`);
+            const sb = document.getElementById('subBar'); if (sb && !document.querySelector('.tab-btn[data-tab="lfx"]')) { const b = document.createElement('button'); b.dataset.tab = 'lfx'; b.className = 'tab-btn px-4 py-2 rounded-xl text-[13px] font-semibold transition bg-slate-800 text-slate-300'; b.addEventListener('click', () => showTab('lfx')); sb.appendChild(b); }
+            const _st = showTab; showTab = function (t) { _st.apply(this, arguments); const s = document.getElementById('tab-lfx'); if (s) s.classList.toggle('hidden', t !== 'lfx'); if (t === 'lfx') { try { navSync('lfx'); } catch (e) { } setTimeout(lfPaint, 0); } };
+            const _lp = lfPaint; lfPaint = function () { const s = document.getElementById('tab-lfx'); if (s && s.classList.contains('hidden')) return; return _lp.apply(this, arguments); };
+        }
+        function uxLab(seg) { LAB.seg = seg; try { const G = LABG.find(g => g.s.some(s => s[0] === seg)); if (G && typeof LABN !== 'undefined' && LABN.last) LABN.last[G.k] = seg; } catch (e) { } showTab('lab'); try { labRender(); } catch (e) { } }
+        // « Ses mains » rejoint la fiche adversaires (même sélecteur que Field / Plans / Explorateur)
+        { const M = NV_M.find(m => m.tabs[0][0] === 'field'); if (M && !M.tabs.some(x => x[0] === 'vh')) M.tabs.splice(2, 0, ['vh', '🃏 Ses mains']); }
+        function uxNavApply() {
+            NAV.length = 0; UX_NAV.forEach(g => NAV.push({ ...g, tabs: g.tabs.slice() })); try { nvSetup(); } catch (e) { console.error('nv', e); }
+            NAV.forEach(g => g.tabs.forEach(t => { const b = document.querySelector(`.tab-btn[data-tab="${t}"]`); if (b && !b.dataset.nvHide) { const n = NAV_TAB[t]; if (n && !NV_M.some(m => m.tabs[0][0] === t)) { b.textContent = n[0]; b.title = n[1]; } } }));
+            const sb = document.getElementById('subBar'); if (sb) NAV.forEach(g => g.tabs.forEach(t => { const e = document.querySelector(`.tab-btn[data-tab="${t}"]`); if (e) sb.appendChild(e); }));
+            if (sb && !document.getElementById('uxPend')) sb.insertAdjacentHTML('beforeend', `<button id="uxPend" class="hidden px-4 py-2 rounded-xl text-[13px] font-semibold bg-slate-800 text-slate-300 border border-dashed border-white/20" title="Pendant la séance : la table tactile">📱 Pendant : Mode table</button>`);
+            const bar = document.getElementById('grpBar'); if (bar) { bar.innerHTML = NAV.map(g => `<button data-grp="${g.id}" class="grp-btn px-5 py-2.5 rounded-xl text-sm font-bold transition bg-slate-800 text-slate-300" title="${g.hint}">${g.lab}</button>`).join('') + `<span class="flex-1"></span><button id="uxSrchB" class="px-4 py-2.5 rounded-xl text-sm font-bold bg-slate-800 text-slate-200 min-h-[44px]" title="Rechercher un joueur, une main ou un écran (Ctrl+K)">🔎 Rechercher</button><button id="uxSetB" class="px-4 py-2.5 rounded-xl text-sm font-bold bg-slate-800 text-slate-200 min-h-[44px]" title="Réglages">⚙</button>`;
+                bar.querySelectorAll('.grp-btn').forEach(b => b.addEventListener('click', () => navGo(b.dataset.grp))); if (!bar.classList.contains('flex')) bar.classList.add('flex', 'flex-wrap', 'items-center', 'gap-2'); }
+            try { navSync(); } catch (e) { } uxPinsPaint(); }
+        { const _st = showTab; showTab = function (t) { _st.apply(this, arguments); const p = document.getElementById('uxPend'); if (p) p.classList.toggle('hidden', navGroupOf(t) !== 'home'); uxPinsPaint(); }; }
+        document.addEventListener('click', e => { const t = e.target.closest && e.target.closest('#uxPend,[data-uxlab],#uxSrchB,#uxSetB,[data-uxpin],[data-uxgo]'); if (!t) return;
+            if (t.id === 'uxPend') return showTab('mtab'); if (t.dataset.uxlab) return uxLab(t.dataset.uxlab); if (t.id === 'uxSrchB') return uxSearchOpen(); if (t.id === 'uxSetB') return uxSetOpen();
+            if (t.dataset.uxgo) { e.preventDefault(); const s = uxScreens().find(x => x.k === t.dataset.uxgo); if (s) { uxClose(); s.go(); } } });
+
+        // ---------- fiche joueur : un seul point d'entrée (mains jugées, plan, exports) ----------
+        { const _fh = fiHtml; fiHtml = function (p) { const r = _fh.apply(this, arguments), a = '<button data-finote';
+                const add = `<button data-fiux="vh" class="min-h-[44px] px-3 rounded-xl bg-slate-800 text-xs font-bold" title="Toutes ses mains contre toi, jugées vs ta charte et le field">🃏 Mains jugées</button><button data-fiux="plan" class="min-h-[44px] px-3 rounded-xl bg-slate-800 text-xs font-bold" title="Fiche d'exploitation et stratégie contre lui">🧭 Plan</button><span class="relative inline-block"><button data-fiux="exp" class="min-h-[44px] px-3 rounded-xl bg-slate-800 text-xs font-bold">📤 Exporter ▾</button><div id="fiExpMenu" class="hidden absolute right-0 top-full mt-1 z-20 w-72 rounded-xl bg-slate-950 border border-white/15 shadow-2xl p-1.5 space-y-1">${[['ia', '🤖 Stats globales (NotebookLM / IA)', 'préflop + postflop, compact'], ['bf', '🎯 Fiche d\'exploitation (IA)', 'clés préflop et postflop détaillées'], ['hm3', '📋 Note HM3', 'courte, à coller dans HM3']].map(([k, l, d]) => `<button data-fiex="${k}" class="w-full text-left min-h-[48px] px-3 py-1.5 rounded-lg hover:bg-slate-800"><div class="text-sm font-bold text-slate-100">${l}</div><div class="text-[11px] text-slate-400">${d}</div></button>`).join('')}</div></span>`;
+                return r.includes(a) ? r.replace(a, add + a) : r; }; }
+        document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#fiModal [data-fiux],#fiModal [data-fiex]'); if (!b) return; e.stopPropagation(); const p = _fiP, hero = playerSelect.value; if (!p) return;
+            const close = () => { const m = document.getElementById('fiModal'); if (m) m.remove(); };
+            if (b.dataset.fiux === 'exp') { const m = document.getElementById('fiExpMenu'); if (m) m.classList.toggle('hidden'); return; }
+            if (b.dataset.fiux === 'vh') { close(); VH.p = p; showTab('vh'); try { vhPaint(); } catch (x) { } return; }
+            if (b.dataset.fiux === 'plan') { close(); arcOpenPlayer(p); return; }
+            const k = b.dataset.fiex; let txt = ''; try { if (k === 'ia') { const PR = buildProfiles(); txt = hhxStats(p, hero, PR, hhxField(PR, hero), false); } else if (k === 'bf') txt = bfMd(hero, 'p:' + p); else if (k === 'hm3') txt = plSynFor('p:' + p, true); } catch (x) { console.error('fi export', x); }
+            if (txt) xoCopy(txt); else arcToast('Pas assez de données sur ce joueur pour cet export.'); const m = document.getElementById('fiExpMenu'); if (m) m.classList.add('hidden'); }, true);
+
+        // ---------- LOT 3 : écrans (recherche + épinglés), recherche globale, réglages ----------
+        function uxScreens() { const out = [], seen = new Set(), add = (k, lab, grp, go) => { if (seen.has(k)) return; seen.add(k); out.push({ k, lab, grp, go }); };
+            NAV.forEach(g => g.tabs.forEach(t => { const M = NV_M.find(m => m.tabs[0][0] === t); if (M) M.tabs.forEach(([x, l]) => add(x, l, g.lab, () => showTab(x))); else add(t, (NAV_TAB[t] || [t])[0], g.lab, () => showTab(t)); }));
+            LABG.forEach(G => G.s.forEach(([s, l]) => add('lab:' + s, l.replace(/^\s+/, ''), '🧪 Postflop Lab · ' + G.l, () => uxLab(s))));
+            return out; }
+        let UX_PINS = (() => { try { return JSON.parse(localStorage.getItem('ux_pins') || '[]'); } catch (e) { return []; } })();
+        const uxPinSave = () => { try { localStorage.setItem('ux_pins', JSON.stringify(UX_PINS)); } catch (e) { } };
+        function uxPinsPaint() { let el = document.getElementById('uxPins'); const bar = document.getElementById('grpBar'); if (!bar) return; if (!el) { el = document.createElement('div'); el.id = 'uxPins'; el.className = 'flex flex-wrap items-center gap-1.5 mt-2'; bar.insertAdjacentElement('afterend', el); }
+            const S = uxScreens(), cur = (() => { try { return curTab(); } catch (e) { return ''; } })(), P = UX_PINS.map(k => S.find(s => s.k === k)).filter(Boolean);
+            el.classList.toggle('hidden', !P.length); el.innerHTML = P.length ? `<span class="text-[11px] text-slate-500 mr-1">📌</span>` + P.map(s => `<button data-uxgo="${esc(s.k)}" class="min-h-[40px] px-3 rounded-xl text-xs font-bold ${s.k === cur && !s.k.startsWith('lab:') ? 'bg-amber-500 text-slate-900' : 'bg-slate-800 text-slate-200 border border-amber-400/30'}">${esc(s.lab)}</button>`).join('') : ''; }
+        function uxClose() { const m = document.getElementById('uxModal'); if (m) m.remove(); }
+        function uxModal(html, wide) { uxClose(); const m = document.createElement('div'); m.id = 'uxModal'; m.className = 'fixed inset-0 z-[80] bg-black/70 flex items-start justify-center p-2 sm:p-6'; m.innerHTML = `<div class="bg-slate-900 border border-white/10 rounded-2xl w-full ${wide ? 'max-w-3xl' : 'max-w-2xl'} max-h-[92vh] overflow-y-auto p-3 sm:p-4 mt-2 sm:mt-8">${html}</div>`; m.addEventListener('click', e => { if (e.target === m) uxClose(); }); document.body.appendChild(m); return m; }
+        // ---- recherche globale : joueurs, écrans, mains (« AKo », « 99 BB », « KQs SB 3w »…) ----
+        const UX_R = '23456789TJQKA';
+        function uxPosOf(h, p) { const g = r => (h.blinds.find(l => r.test(l)) || '').split(' posts')[0]; return p === g(/posts small blind/) ? 'SB' : p === g(/posts big blind/) ? 'BB' : 'BTN'; }
+        function uxParseHand(q) { const T = q.trim().split(/\s+/).filter(Boolean); let cls = null, pos = null, fm = null; const rest = [];
+            T.forEach(w => { const u = w.toUpperCase(); let m; if (!cls && (m = u.match(/^([2-9TJQKA])([2-9TJQKA])([SO])?$/)) && UX_R.includes(m[1]) && UX_R.includes(m[2])) { const [a, b] = UX_R.indexOf(m[1]) >= UX_R.indexOf(m[2]) ? [m[1], m[2]] : [m[2], m[1]]; cls = { a, b, s: a === b ? '' : (m[3] || '').toLowerCase() }; }
+                else if (['SB', 'BB', 'BTN', 'BU'].includes(u)) pos = u === 'BU' ? 'BTN' : u; else if (['HU', '3W', '3WAY', '3-WAY', '3M'].includes(u)) fm = u === 'HU' ? 2 : 3; else rest.push(w); });
+            return cls && !rest.length ? { cls, pos, fm } : null; }
+        function uxHands(Q) { const hero = playerSelect.value, out = []; const H = depHands(); for (let i = H.length - 1; i >= 0 && out.length < 80; i--) { const h = H[i]; if (!h.hole || h.hole[0] !== hero) continue; let nm; try { nm = cname(cidx(cell(h.hole[1]))); } catch (e) { continue; }
+                const want = Q.cls.a + Q.cls.b + Q.cls.s; if (Q.cls.s ? nm !== want : nm.slice(0, 2) !== Q.cls.a + Q.cls.b) continue; if (Q.fm && h.players.length !== Q.fm) continue; let pos = ''; try { pos = uxPosOf(h, hero); } catch (e) { } if (Q.pos && pos !== Q.pos) continue; out.push({ h, pos, nm }); } return out; }
+        function uxSearchOpen() { const m = uxModal(`<div class="flex items-center gap-2 mb-3"><input id="uxQ" autocomplete="off" placeholder="Pseudo, écran, ou main (AKo, 99 BB, KQs SB 3w)…" class="sel flex-1 min-h-[52px] text-base"><button data-uxx class="min-h-[52px] px-4 rounded-xl bg-slate-800 font-bold">✕</button></div><div id="uxRes" class="space-y-3"></div>`);
+            const inp = m.querySelector('#uxQ'), res = m.querySelector('#uxRes'); m.querySelector('[data-uxx]').onclick = uxClose;
+            const paint = () => { const q = inp.value.trim(), ql = q.toLowerCase(), hero = playerSelect.value; let html = '';
+                const S = uxScreens(), sc = q ? S.filter(s => (s.lab + ' ' + s.grp).toLowerCase().includes(ql)).slice(0, 8) : UX_PINS.length ? S.filter(s => UX_PINS.includes(s.k)) : [];
+                const Hq = q ? uxParseHand(q) : null;
+                if (Hq) { const L = uxHands(Hq); html += `<div><div class="text-xs uppercase font-bold text-indigo-300 mb-1">Tes mains · ${esc(q)} <span class="text-slate-500 normal-case font-normal">(${L.length >= 80 ? '80 plus récentes' : L.length})</span></div><div class="space-y-1">${L.map(({ h, pos }) => `<div class="flex items-center gap-2 rounded-xl bg-slate-950/60 border border-white/5 px-2 py-1"><span class="arx-cards min-w-[60px]">${cardsH(h.hole[1])}</span><span class="flex-1 text-xs text-slate-300">${pos} · ${h.players.length === 2 ? 'HU' : '3-way'} · ${esc(String(h.ts).slice(0, 16))}${h.board ? ` · <span class="arx-cards">${cardsH(h.board)}</span>` : ''}</span><button data-uxh="${esc(h.id)}" class="min-h-[44px] px-3 rounded-lg bg-indigo-600 text-white font-bold">▶</button></div>`).join('') || '<div class="text-sm text-slate-400">Aucune main.</div>'}</div></div>`; }
+                if (q.length >= 2 && !Hq) { let P = []; try { const PR = buildProfiles(); P = Object.keys(PR).filter(p => p !== hero && p.toLowerCase().includes(ql)).sort((a, b) => (b.toLowerCase().startsWith(ql) - a.toLowerCase().startsWith(ql)) || PR[b].n - PR[a].n).slice(0, 8).map(p => [p, PR[p].n]); } catch (e) { }
+                    if (P.length) html += `<div><div class="text-xs uppercase font-bold text-indigo-300 mb-1">Joueurs</div><div class="grid sm:grid-cols-2 gap-1.5">${P.map(([p, n]) => `<button data-uxp="${esc(p)}" class="text-left min-h-[48px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700"><div class="text-sm font-bold text-slate-100 truncate">${esc(p)}</div><div class="text-[11px] text-slate-400">${n} mains · ouvrir sa fiche</div></button>`).join('')}</div></div>`; }
+                if (sc.length) html += `<div><div class="text-xs uppercase font-bold text-indigo-300 mb-1">${q ? 'Écrans' : '📌 Tes écrans épinglés'}</div><div class="grid sm:grid-cols-2 gap-1.5">${sc.map(s => `<div class="flex gap-1"><button data-uxgo="${esc(s.k)}" class="flex-1 text-left min-h-[48px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700"><div class="text-sm font-bold text-slate-100">${esc(s.lab)}</div><div class="text-[11px] text-slate-400">${esc(s.grp)}</div></button><button data-uxpin="${esc(s.k)}" class="w-12 min-h-[48px] rounded-xl bg-slate-800 ${UX_PINS.includes(s.k) ? 'text-amber-300' : 'text-slate-500'}" title="Épingler">${UX_PINS.includes(s.k) ? '★' : '☆'}</button></div>`).join('')}</div></div>`;
+                res.innerHTML = html || `<div class="text-sm text-slate-400 leading-relaxed">Tape un <b>pseudo</b> pour ouvrir sa fiche, le <b>nom d'un écran</b> (leak, range, solveur…), ou une <b>main</b> : <span class="font-mono">AKo</span>, <span class="font-mono">99 BB</span>, <span class="font-mono">KQs SB 3w</span>, <span class="font-mono">A5s HU</span>.</div>`; };
+            let tm; inp.oninput = () => { clearTimeout(tm); tm = setTimeout(paint, 120); };
+            inp.onkeydown = e => { if (e.key === 'Enter') { const b = res.querySelector('[data-uxp],[data-uxgo],[data-uxh]'); if (b) b.click(); } else if (e.key === 'Escape') uxClose(); };
+            res.addEventListener('click', e => { const b = e.target.closest('[data-uxp],[data-uxh],[data-uxpin]'); if (!b) return; e.stopPropagation();
+                if (b.dataset.uxp) { uxClose(); fiOpen(b.dataset.uxp); } else if (b.dataset.uxh) { const h = allParsedHands.find(y => y.id === b.dataset.uxh); if (h) { uxClose(); startReplay(h); } } else { const k = b.dataset.uxpin; UX_PINS = UX_PINS.includes(k) ? UX_PINS.filter(x => x !== k) : [...UX_PINS, k].slice(-8); uxPinSave(); uxPinsPaint(); paint(); } });
+            paint(); setTimeout(() => inp.focus(), 30); }
+        document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); uxSearchOpen(); } });
+        // ---- réglages : tout au même endroit ----
+        function uxSetOpen() { const S = uxScreens(), byG = {}; S.forEach(s => (byG[s.grp] = byG[s.grp] || []).push(s));
+            const row = (ic, t, d, btn) => `<div class="flex flex-wrap items-center gap-2 rounded-xl bg-slate-950/60 border border-white/5 p-2.5"><div class="flex-1 min-w-[200px]"><div class="text-sm font-bold text-slate-100">${ic} ${t}</div><div class="text-[11px] text-slate-400">${d}</div></div>${btn}</div>`, B = (a, l) => `<button ${a} class="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm font-bold">${l}</button>`;
+            const m = uxModal(`<div class="flex items-center justify-between mb-3 sticky top-0 bg-slate-900 py-1 z-10"><div class="font-black text-white text-lg">⚙ Réglages</div><button data-uxx class="min-h-[44px] px-4 rounded-xl bg-indigo-600 text-white text-sm font-bold">OK</button></div>
+                <div class="space-y-2">
+                ${row('📐', 'Ta charte', 'Tes ranges HU et 3-way, utilisées partout comme référence', B('data-uxs="chart"', 'Ouvrir'))}
+                ${row('🔎', 'Filtres avancés', 'Période, heures, jours : s\'appliquent à toutes les stats', B('data-uxs="adv"', 'Régler'))}
+                ${row('📱', 'HUD du Mode table', 'Stats affichées sur les sièges, stats perso, HUD HU / 3-way', B('data-uxs="hud"', 'Régler'))}
+                ${row('🎯', 'Tolérance du Leak Finder', 'Écart accepté avant de colorer une fréquence', `<label class="flex items-center gap-1 text-sm">± <input data-uxs="tol" type="number" min="1" max="30" value="${LF.tol}" class="sel w-16 min-h-[44px] text-center"> pts</label>`)}
+                ${row('💶', 'Rakeback', 'Pris en compte dans la courbe de résultats en €', `<label class="flex items-center gap-1 text-sm"><input data-uxs="rb" type="number" min="0" max="100" step="1" value="${typeof GR_RB !== 'undefined' ? GR_RB : 0}" class="sel w-20 min-h-[44px] text-center"> %</label>`)}
+                ${row('💾', 'Sauvegarde', 'Tes HH, notes, solves et tous ces réglages dans un seul fichier', B('data-uxs="exp"', 'Exporter') + B('data-uxs="imp"', 'Restaurer'))}
+                </div>
+                <div class="font-black text-white mt-5 mb-1">📌 Écrans épinglés</div><div class="text-xs text-slate-400 mb-2">Ils s'affichent sous les 5 espaces, à un geste. 8 au maximum.</div>
+                ${Object.entries(byG).map(([g, L]) => `<div class="mb-2"><div class="text-[11px] uppercase font-bold text-indigo-300 mb-1">${esc(g)}</div><div class="flex flex-wrap gap-1.5">${L.map(s => `<button data-uxpin2="${esc(s.k)}" class="min-h-[44px] px-3 rounded-xl text-xs font-bold ${UX_PINS.includes(s.k) ? 'bg-amber-500 text-slate-900' : 'bg-slate-800 text-slate-300'}">${UX_PINS.includes(s.k) ? '★' : '☆'} ${esc(s.lab)}</button>`).join('')}</div></div>`).join('')}`, true);
+            m.querySelector('[data-uxx]').onclick = uxClose;
+            m.addEventListener('click', e => { const b = e.target.closest('[data-uxs],[data-uxpin2]'); if (!b || b.tagName === 'INPUT') return;
+                if (b.dataset.uxpin2) { const k = b.dataset.uxpin2; UX_PINS = UX_PINS.includes(k) ? UX_PINS.filter(x => x !== k) : [...UX_PINS, k].slice(-8); uxPinSave(); uxPinsPaint(); uxSetOpen(); return; }
+                const k = b.dataset.uxs; if (k === 'chart') { uxClose(); showTab('pf'); setTimeout(() => { const c = document.getElementById('r3-card'); if (c) c.scrollIntoView({ block: 'start' }); }, 300); }
+                else if (k === 'adv') { uxClose(); advOpen(); } else if (k === 'hud') { uxClose(); hudOpen(); } else if (k === 'exp') document.getElementById('exportDbBtn').click(); else if (k === 'imp') document.getElementById('importDbBtn').click(); });
+            m.addEventListener('change', e => { const t = e.target; if (t.dataset.uxs === 'tol') { LF.tol = Math.max(1, Math.min(30, +t.value || 5)); lfSave(); } else if (t.dataset.uxs === 'rb') { try { GR_RB = Math.max(0, Math.min(100, +t.value || 0)); localStorage.setItem('gr_rb', String(GR_RB)); if (typeof grRender === 'function' && typeof _grLast !== 'undefined' && _grLast) grRender(_grLast); } catch (x) { } } }); }
+        try { uxNavApply(); } catch (e) { console.error('uxNav', e); }
+
 </script>
 </body>
 </html>
