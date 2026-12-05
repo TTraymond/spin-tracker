@@ -593,11 +593,20 @@
                 window.__sdMig = false; if (data.extra) await bkRestore(data.extra, merge);
                 if (data.r3) { r3Txt = data.r3; await localforage.setItem('r3_csv', r3Txt); r3D = null; r3Ver++; r3C = null; }
                 if (data.hero) await localforage.setItem('hero', data.hero);
-                await saveHandsToDB(); updateSelectFilters(); await autoSelectHero(); if (!playerSelect.value) triggerAnalysis(); refreshBackupInfo();
-                alert(`Restauration réussie : ${allParsedHands.length} mains, ${Object.keys(spinReport).length} spins du rapport${merge ? ' (fusionnées)' : ''}.`);
+                const _svOk = await saveHandsToDB(); updateSelectFilters(); await autoSelectHero(); if (!playerSelect.value) triggerAnalysis(); refreshBackupInfo();
+                if (_svOk !== false) alert(`Restauration réussie : ${allParsedHands.length} mains, ${Object.keys(spinReport).length} spins du rapport${merge ? ' (fusionnées)' : ''}.`);
             } catch (err) { alert('Fichier de sauvegarde illisible : ' + err.message); }
         });
 
+        // --- stockage des mains par paquets (une seule valeur géante échoue sur tablette) ---
+        const HC_N = 4000;
+        async function hcLoad() { try { const m = await localforage.getItem('hc_meta'); if (m && m.chunks) { const out = []; for (let i = 0; i < m.chunks; i++) { const c = await localforage.getItem('hc_' + i); if (!Array.isArray(c)) throw new Error('paquet ' + i + ' manquant'); for (const h of c) out.push(h); } if (out.length === m.n) return out; console.warn('hc: compte incohérent', out.length, m.n); if (out.length) return out; } } catch (e) { console.error('hcLoad', e); } return await localforage.getItem('all_hands'); }
+        async function hcSave(arr) { const n = Math.ceil(arr.length / HC_N), old = (await localforage.getItem('hc_meta')) || { chunks: 0 };
+            for (let i = 0; i < n; i++) await localforage.setItem('hc_' + i, arr.slice(i * HC_N, (i + 1) * HC_N));
+            await localforage.setItem('hc_meta', { n: arr.length, chunks: n, ts: Date.now() });
+            for (let i = n; i < (old.chunks || 0); i++) { try { await localforage.removeItem('hc_' + i); } catch (e) { } }
+            try { await localforage.removeItem('all_hands'); } catch (e) { } }
+        async function hcClear() { const m = (await localforage.getItem('hc_meta')) || { chunks: 0 }; for (let i = 0; i < (m.chunks || 0) + 2; i++) { try { await localforage.removeItem('hc_' + i); } catch (e) { } } await localforage.removeItem('hc_meta'); await localforage.removeItem('all_hands'); }
         async function loadHandsFromDB() {
             try {
                 spinMeta = (await localforage.getItem('spin_meta')) || {};
@@ -605,7 +614,7 @@
                 trHist = (await localforage.getItem('train_hist')) || []; gpImported = (await localforage.getItem('gto_post')) || {}; await r3Load();
                 handNotes = (await localforage.getItem('hand_notes')) || {}; refreshBackupInfo();
                 const ac = await localforage.getItem('adj_cache'); if (ac) Object.keys(ac).forEach(k => adjCache.set(k, ac[k]));
-                const storedHands = await localforage.getItem('all_hands');
+                const storedHands = await hcLoad();
                 if (storedHands) {
                     allParsedHands = storedHands;
                     dbStatusEl.classList.replace('bg-rose-500', 'bg-emerald-500');
@@ -629,18 +638,20 @@
 
         async function saveHandsToDB() {
             try {
-                await localforage.setItem('all_hands', allParsedHands);
+                await hcSave(allParsedHands); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
                 dbStatusEl.classList.replace('bg-rose-500', 'bg-emerald-500');
                 dbStatusEl.classList.replace('shadow-[0_0_8px_rgba(244,63,94,0.8)]', 'shadow-[0_0_8px_rgba(16,185,129,0.8)]');
-                updateDbCount();
+                updateDbCount(); return true;
             } catch (err) {
-                console.error("Erreur DB:", err);
+                console.error("Erreur DB:", err); dbStatusEl.classList.replace('bg-emerald-500', 'bg-rose-500');
+                let q = ''; try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); q = ` (stockage utilisé : ${Math.round(e.usage / 1048576)} Mo sur ${Math.round(e.quota / 1048576)} Mo disponibles)`; } } catch (x) { }
+                alert(`⚠️ Tes mains n'ont PAS pu être enregistrées dans ce navigateur${q}.\nElles sont chargées pour cette session, mais seront perdues à la fermeture.\nLibère de l'espace, puis réimporte.\nDétail : ${err && err.message ? err.message : err}`); return false;
             }
         }
 
         clearBtn.addEventListener('click', async () => {
             if(confirm('Purger supprime TOUTES les mains (pas le rapport de résultats, supprimable depuis l\'onglet Spins). Procéder ?')) {
-                await localforage.removeItem('all_hands');
+                await hcClear();
                 await localforage.removeItem('spin_meta'); await localforage.removeItem('hand_notes'); handNotes = {}; await localforage.removeItem('adj_cache'); adjCache.clear(); adjQueue.clear();
                 spinMeta = {};
                 allParsedHands = [];
@@ -14404,8 +14415,9 @@ onmessage=e=>{const j=e.data;postMessage({key:j.key,r:mc(j.h,j.v,j.b,j.n)});};`;
             NAV.forEach(g => { const i = g.tabs.indexOf('sim'); if (i >= 0) g.tabs.splice(i, 1); }); const b = document.querySelector('.tab-btn[data-tab="sim"]'); if (b) { b.classList.add('hidden'); b.dataset.nvHide = '1'; } }
         { const _nb = nvBar; nvBar = function (M, t) { if (M.tabs.length < 2) { const s = document.getElementById('tab-' + t), b = s && s.querySelector(':scope > .nvseg'); if (b) b.remove(); return; } return _nb.apply(this, arguments); }; }
         // sauvegarde : les réglages gardés dans le navigateur (HUD, stats perso, Leak Finder, fiche joueur, rakeback, filtres…) partent avec la BDD
-        { const _bk = bkExtra; bkExtra = async function () { const o = await _bk.apply(this, arguments); try { const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k); if (k && v != null && v.length < 300000 && !/^(lf|_|debug)/.test(k)) ls[k] = v; } ['lf_cfg'].forEach(k => { const v = localStorage.getItem(k); if (v != null) ls[k] = v; }); o.__ls = ls; } catch (e) { } return o; }; }
-        { const _br = bkRestore; bkRestore = async function (x, merge) { if (x && x.__ls && typeof x.__ls === 'object') { try { for (const k in x.__ls) if (!merge || localStorage.getItem(k) == null) localStorage.setItem(k, x.__ls[k]); } catch (e) { } const { __ls, ...rest } = x; x = rest; } return _br.call(this, x, merge); }; }
+        const UX_LSK = /^(adv_f|fi_cfg|fi_note_.+|gr_cfg|gr_rb|hud_cfg2?|lf_cfg|rc_seen(_t)?|rr_cfg|rx_cfg|rx_hist|rx_mine|spf|spin_ai|tg3_purge|ux_pins|vo_cfg)$/;
+        { const _bk = bkExtra; bkExtra = async function () { const o = await _bk.apply(this, arguments); try { const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k); if (k && v != null && UX_LSK.test(k)) ls[k] = v; } o.__ls = ls; } catch (e) { } return o; }; }
+        { const _br = bkRestore; bkRestore = async function (x, merge) { if (x && x.__ls && typeof x.__ls === 'object') { try { for (const k in x.__ls) if (UX_LSK.test(k) && (!merge || localStorage.getItem(k) == null)) localStorage.setItem(k, x.__ls[k]); } catch (e) { } const { __ls, ...rest } = x; x = rest; } return _br.call(this, x, merge); }; }
 
         // ---------- LOT 2 : 5 espaces ----------
         const UX_NAV = [
