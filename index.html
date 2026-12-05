@@ -14886,5 +14886,40 @@ onmessage=e=>{const j=e.data;postMessage({key:j.key,r:mc(j.h,j.v,j.b,j.n)});};`;
         _tg2C.clear();
 
 </script>
+<script>
+        // ===================== 122. FILTRES ACTIFS TOUJOURS VISIBLES + DIAGNOSTIC DE LA BASE =====================
+        function fltList() { const L = [];
+            try { if (dateSelect.value && dateSelect.value !== 'all') L.push(['date', '📅 ' + (dateSelect.value === 'range' ? `du ${document.getElementById('dFrom').value} au ${document.getElementById('dTo').value}` : (dateSelect.selectedOptions[0] || {}).textContent)]); } catch (e) { }
+            try { if (buyinSelect.value && buyinSelect.value !== 'all') L.push(['buyin', '💶 ' + (buyinSelect.selectedOptions[0] || {}).textContent]); } catch (e) { }
+            try { const a = advLabel(); if (a) L.push(['adv', '🔎 ' + a]); } catch (e) { }
+            try { if (dep.mode !== 'all') L.push(['dep', '📏 ' + depLabel()]); } catch (e) { }
+            try { if (SPF && SPF !== 'exp' && SPF !== 'all') L.push(['spf', '🎰 ' + (SPF === 'nitro' ? 'Nitro seulement' : 'Expresso classique seulement')]); } catch (e) { }
+            return L; }
+        function fltPaint() { const bar = document.getElementById('grpBar'); if (!bar) return; let el = document.getElementById('fltBar'); if (!el) { el = document.createElement('div'); el.id = 'fltBar'; const pins = document.getElementById('uxPins'); (pins || bar).insertAdjacentElement('afterend', el); }
+            const L = fltList(); if (!L.length) { el.className = 'hidden'; el.innerHTML = ''; return; } let n = 0; try { n = depHands().length; } catch (e) { }
+            el.className = 'mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-sm text-amber-100';
+            el.innerHTML = `<b class="mr-1">⚠️ Filtre actif</b>${L.map(([k, l]) => `<button data-fltx="${k}" class="min-h-[36px] px-2.5 rounded-lg bg-amber-500/25 border border-amber-400/40 text-xs font-bold" title="Retirer ce filtre">${esc(l)} ✕</button>`).join('')}<span class="text-xs text-amber-200/80">${n.toLocaleString('fr-FR')} mains analysées sur ${allParsedHands.length.toLocaleString('fr-FR')}</span><button data-fltx="all" class="ml-auto min-h-[40px] px-3 rounded-lg bg-amber-500 text-slate-900 text-xs font-black">Tout retirer</button>`; }
+        function fltClear(k) {
+            if (k === 'date' || k === 'all') { dateSelect.value = 'all'; try { document.getElementById('dateRange').classList.add('hidden'); } catch (e) { } }
+            if (k === 'buyin' || k === 'all') buyinSelect.value = 'all';
+            if (k === 'adv' || k === 'all') { for (const x in ADV) delete ADV[x]; try { localStorage.setItem('adv_f', '{}'); } catch (e) { } try { _advC.k = ''; } catch (e) { } try { advChip(); } catch (e) { } }
+            if (k === 'dep' || k === 'all') { dep.mode = 'all'; try { depApply(true); } catch (e) { } }
+            if (k === 'spf' || k === 'all') { SPF = 'exp'; try { localStorage.setItem('spf', 'exp'); const s = document.getElementById('spfSel'); if (s) s.value = 'exp'; } catch (e) { } }
+            profCache = null; _dH = null; triggerAnalysis(); setTimeout(fltPaint, 50); }
+        document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-fltx]'); if (b) fltClear(b.dataset.fltx); });
+        { const _ta = triggerAnalysis; triggerAnalysis = function () { const r = _ta.apply(this, arguments); try { fltPaint(); } catch (e) { } return r; }; }
+        { const _st = showTab; showTab = function () { const r = _st.apply(this, arguments); try { fltPaint(); } catch (e) { } return r; }; }
+        // ---- diagnostic de la base (Réglages) ----
+        async function dbDiag() { const o = { mem: allParsedHands.length }; try { const m = await localforage.getItem('hc_meta'); o.chunks = m ? m.chunks : 0; o.stored = m ? m.n : 0; o.when = m ? new Date(m.ts).toLocaleString('fr-FR') : ''; } catch (e) { }
+            try { const a = await localforage.getItem('all_hands'); o.old = a ? a.length : 0; } catch (e) { }
+            try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); o.use = Math.round(e.usage / 1048576); o.quota = Math.round(e.quota / 1048576); } if (navigator.storage && navigator.storage.persisted) o.pers = await navigator.storage.persisted(); } catch (e) { }
+            const ts = allParsedHands.map(h => h.ts).filter(Boolean).sort(); o.first = ts[0] || ''; o.last = ts[ts.length - 1] || ''; o.url = location.href.slice(0, 80); return o; }
+        { const _so = uxSetOpen; uxSetOpen = function () { const r = _so.apply(this, arguments); const m = document.getElementById('uxModal'); if (!m) return r; const box = m.querySelector('.space-y-2'); if (!box) return r;
+                box.insertAdjacentHTML('beforeend', `<div class="flex flex-wrap items-center gap-2 rounded-xl bg-slate-950/60 border border-white/5 p-2.5"><div class="flex-1 min-w-[200px]"><div class="text-sm font-bold text-slate-100">🩺 Diagnostic de la base</div><div id="dbDiagTxt" class="text-[11px] text-slate-400">calcul…</div></div><button data-dbfix class="min-h-[44px] px-4 rounded-xl bg-slate-800 text-sm font-bold">Réenregistrer les mains</button></div>`);
+                const paint = () => dbDiag().then(o => { const t = document.getElementById('dbDiagTxt'); if (t) t.innerHTML = `En mémoire : <b>${o.mem.toLocaleString('fr-FR')}</b> mains (${esc(String(o.first).slice(0, 10))} → ${esc(String(o.last).slice(0, 10))}) · enregistrées : <b class="${o.stored === o.mem ? 'text-emerald-300' : 'text-rose-300'}">${(o.stored || 0).toLocaleString('fr-FR')}</b> en ${o.chunks || 0} paquets${o.when ? ' le ' + esc(o.when) : ''}${o.old ? ` · ancien bloc : ${o.old.toLocaleString('fr-FR')}` : ''}${o.quota ? ` · stockage ${o.use} / ${o.quota} Mo` : ''}${o.pers != null ? (o.pers ? ' · persistant ✓' : ' · non persistant') : ''}`; });
+                paint(); const b = m.querySelector('[data-dbfix]'); if (b) b.onclick = async () => { b.textContent = 'Enregistrement…'; await saveHandsToDB(); b.textContent = 'Réenregistrer les mains'; paint(); }; return r; }; }
+        setTimeout(fltPaint, 1500);
+
+</script>
 </body>
 </html>
