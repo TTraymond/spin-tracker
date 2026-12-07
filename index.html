@@ -16025,6 +16025,15 @@ onmessage=e=>{const j=e.data;postMessage({key:j.key,r:mc(j.h,j.v,j.b,j.n)});};`;
             if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(go, 0)); else setTimeout(go, 0);
             setInterval(() => { if (document.getElementById('uiFbar') && !document.hidden) uiFsum(); }, 4000);
         })();
+// Labo EV tapis : bouton direct dans « Adversaires » (l'onglet sim n'avait plus d'accès)
+try {
+  const g = UX_NAV.find(x => x.id === 'opp'); if (g && !g.tabs.includes('sim')) g.tabs.push('sim');
+  NAV_TAB.sim = ['🧪 Labo EV tapis', 'EV de ton shove ou de ton call selon l\'adversaire (HU et 3-way)'];
+  const b = document.querySelector('.tab-btn[data-tab="sim"]'); if (b) { b.classList.remove('hidden'); delete b.dataset.nvHide; b.textContent = NAV_TAB.sim[0]; b.title = NAV_TAB.sim[1]; }
+  uxNavApply();
+  const _st = showTab; showTab = function (t) { const r = _st.apply(this, arguments);
+    if (t === 'sim') { try { LEV.open = true; levSave(); setTimeout(() => { try { levPaint(); } catch (e) { } }, 0); } catch (e) { } } return r; };
+} catch (e) { console.error('uiLev', e); }
 
 </script>
 </body>
