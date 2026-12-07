@@ -3449,11 +3449,12 @@
         function auExplain(g) {
             const op = g.ctx === 'open', pr = op ? 'shove' : 'call', loose = g.dir === 'loose', bi = g.band.indexOf(Math.max(...g.band));
             const hs = g.top.slice(0, 5).map(x => cname(x.ci)).join(', '), avg = g.cost / g.n;
-            const t1 = loose ? `Tu ${op ? 'shoves' : 'paies'} ${g.n} fois une main que la référence jette (${(100 * g.n / g.spotsN).toFixed(0)} % de tes ${g.spotsN} spots de ce type) : chaque erreur te coûte en moyenne ${avg.toFixed(2)} BB.`
+            const isAct = typeof pfIsAct === 'function' && pfIsAct(g.dir); let subT = ''; if (isAct) { const cnt = {}; (g.errs || []).forEach(s => { if (s && s.sub) cnt[s.sub] = (cnt[s.sub] || 0) + 1; }); const sb = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]; subT = sb && typeof pfSubTxt === 'function' ? pfSubTxt(sb) || '' : ''; }
+            const t1 = isAct ? `Tu joues ${g.n} fois la bonne main mais avec une action trop ${g.dir === 'over' ? 'agressive' : 'passive'}${subT ? ' (' + subT + ')' : ''} (${(100 * g.n / g.spotsN).toFixed(0)} % de tes ${g.spotsN} spots de ce type) : chaque erreur te coûte en moyenne ${avg.toFixed(2)} BB.` : loose ? `Tu ${op ? 'shoves' : 'paies'} ${g.n} fois une main que la référence jette (${(100 * g.n / g.spotsN).toFixed(0)} % de tes ${g.spotsN} spots de ce type) : chaque erreur te coûte en moyenne ${avg.toFixed(2)} BB.`
                 : `Tu fold ${g.n} fois une main qu'il fallait ${op ? 'shover' : 'payer'} (${(100 * g.n / g.spotsN).toFixed(0)} % de tes ${g.spotsN} spots de ce type) : chaque erreur te coûte en moyenne ${avg.toFixed(2)} BB.`;
             const t2 = `Tu ${op ? 'shoves' : 'paies'} ${g.you.toFixed(0)} % du temps ici, la référence ${op ? 'shove' : 'paie'} ${g.ref.toFixed(0)} % des mains (${g.cls}).`;
             const t3 = `Le plus gros du coût se situe à ${AU_BAND[bi]} (${g.band[bi].toFixed(1)} BB sur ${g.bandN[bi]} erreur${g.bandN[bi] > 1 ? 's' : ''}).`;
-            const t4 = loose ? `Mains à retirer en priorité : <b>${hs}</b>.` : `Mains à ajouter en priorité : <b>${hs}</b>.`;
+            const t4 = isAct ? `Mains les plus concernées : <b>${hs}</b>.` : loose ? `Mains à retirer en priorité : <b>${hs}</b>.` : `Mains à ajouter en priorité : <b>${hs}</b>.`;
             return [t1, t2, t3, t4].join(' ') + (g.model === 'field' ? ' <span class="text-slate-500">(référence = modèle de ton field, ranges adverses estimées d\'après tes HH)</span>' : '');
         }
         function auSet(m) { au.mode = m; renderAuto(playerSelect.value); }
@@ -7604,7 +7605,7 @@
                 const rec = (p, node, a, sv) => { if (p === hero || !PF_ACTS[node].includes(a)) return; const hs = sv && sv === hero && hc >= 0; add(p, [fmt, node, band].join('|'), a, E, hs);
                     if (hs) { const k = fmt + '|' + node + '|' + band, t = H[k] || (H[k] = new Float64Array(169)); t[hc]++; } };
                 const x = L.filter(q => q.p === sb || q.p === bn); if (!x.length || x[0].p !== sb) return;
-                const a1 = x[0].a; rec(sb, 'O', a1 === 'call' ? 'limp' : a1); if (a1 === 'fold' || !x[1] || x[1].p !== bn) return; const a2 = x[1].a, a3 = x[2] && x[2].a, fc = a => a === 'call' ? 'call' : 'fold';
+                const a1 = x[0].a; rec(sb, 'O', a1 === 'call' ? 'limp' : a1); if (a1 === 'fold' || !x[1] || x[1].p !== bn) return; const a2 = x[1].a, a3 = x[2] && x[2].a, fc = a => (a === 'call' || a === 'shove' || a === 'raise') ? 'call' : 'fold';
                 if (a1 === 'shove') { rec(bn, 'B_AI', fc(a2), sb); return; }
                 if (a1 === 'call') { rec(bn, 'B_L', a2); if (a2 === 'check' || !a3) return; if (a2 === 'shove') { rec(sb, 'L_AI', fc(a3), bn); return; }
                     const b3 = a3 === 'raise' ? 'shove' : a3; rec(sb, 'L_R', b3); if (b3 === 'shove' && x[3]) rec(bn, 'B_LS', fc(x[3].a), sb); return; }
@@ -7618,9 +7619,9 @@
             if (h.players.length !== 3 || !h.preflop || h.buyin === 0) return null; const bb = bbOf(h); if (!bb) return null;
             const g = r => (h.blinds.find(l => r.test(l)) || '').split(' posts')[0], sb = g(/posts small blind/), bn = g(/posts big blind/), bt = h.players.find(p => p !== sb && p !== bn); if (!sb || !bn || !bt) return null;
             const x = []; for (const l of h.preflop) { const m = l.match(/^(.+?) (folds|calls|raises|checks|bets)\b/); if (!m) continue; const a = m[2]; x.push({ p: m[1], a: a === 'folds' ? 'fold' : a === 'calls' ? 'call' : a === 'checks' ? 'check' : /all-in/.test(l) ? 'shove' : 'raise' }); }
-            if (!x.length || x[0].p !== bt) return null; let i = 0; const rec = [], nxt = p => (x[i] && x[i].p === p) ? x[i++].a : null, ad = (p, node, a) => { if (a && PF_ACTS[node].includes(a)) rec.push({ p, node, a }); return a; }, fc = a => a == null ? null : a === 'call' ? 'call' : 'fold', sv = a => a === 'raise' ? 'shove' : a;
+            if (!x.length || x[0].p !== bt) return null; let i = 0; const rec = [], nxt = p => (x[i] && x[i].p === p) ? x[i++].a : null, ad = (p, node, a) => { if (a && PF_ACTS[node].includes(a)) rec.push({ p, node, a }); return a; }, fc = a => a == null ? null : (a === 'call' || a === 'shove' || a === 'raise') ? 'call' : 'fold', sv = a => a === 'raise' ? 'shove' : a;
             const a1 = nxt(bt); ad(bt, 'T_O', a1 === 'call' ? 'limp' : a1); const sa = a1 === 'fold' ? null : nxt(sb), ba = () => nxt(bn);
-            if (a1 === 'shove') { ad(sb, 'T_SAI', fc(sa)); const b = ba(); if (sa != null) ad(bn, sa === 'call' ? 'T_BAIC' : 'T_BAIF', fc(b)); }
+            if (a1 === 'shove') { ad(sb, 'T_SAI', fc(sa)); const b = ba(); if (sa != null) ad(bn, fc(sa) === 'call' ? 'T_BAIC' : 'T_BAIF', fc(b)); }
             else if (a1 === 'raise') { const s2 = sa === 'raise' ? 'shove' : sa; ad(sb, 'T_SR', s2); if (s2 === 'shove') { const b = fc(ba()); ad(bn, 'T_BRS', b); if (b) ad(bt, b === 'call' ? 'T_RSC' : 'T_RSF', fc(nxt(bt))); }
                 else if (s2 === 'call') { const b = sv(ba()); ad(bn, 'T_BRC', b); if (b === 'shove') { const t = fc(nxt(bt)); ad(bt, 'T_RCS', t); if (t) ad(sb, t === 'call' ? 'T_SCBC' : 'T_SCB', fc(nxt(sb))); } }
                 else if (s2 === 'fold') { const b = ba(); ad(bn, 'T_BRF', b === 'check' ? 'call' : b); if (b === 'shove') ad(bt, 'T_RFS', fc(nxt(bt))); else if (b === 'raise') { const t = sv(nxt(bt)); ad(bt, 'T_RF3', t); if (t === 'shove') ad(bn, 'T_B4', fc(nxt(bn))); } } }
@@ -8528,7 +8529,7 @@
                         let L = []; for (const l of h.preflop) { const m = l.match(/^(.+?) (folds|calls|raises|checks|bets)\b/); if (!m) continue; const a = m[2]; L.push({ p: m[1], a: a === 'folds' ? 'fold' : a === 'calls' ? 'call' : a === 'checks' ? 'check' : /all-in/.test(l) ? 'shove' : 'raise' }); }
                         let fmt = 'HU', ok = true; if (n === 3) { if (!L.length || L[0].a !== 'fold' || L[0].p === sb || L[0].p === bn) ok = false; else { L = L.slice(1); fmt = 'BvB'; } }
                         const x = L.filter(q => q.p === sb || q.p === bn);
-                        if (ok && x.length && x[0].p === sb) { const rec = [], ad = (p, node, a) => { if (PF_ACTS[node].includes(a)) rec.push({ p, node, a }); }, fc = a => a === 'call' ? 'call' : 'fold';
+                        if (ok && x.length && x[0].p === sb) { const rec = [], ad = (p, node, a) => { if (PF_ACTS[node].includes(a)) rec.push({ p, node, a }); }, fc = a => (a === 'call' || a === 'shove' || a === 'raise') ? 'call' : 'fold';
                             const a1 = x[0].a, a2 = x[1] && x[1].p === bn ? x[1].a : null, a3 = x[2] && x[2].a; ad(sb, 'O', a1 === 'call' ? 'limp' : a1);
                             if (a1 !== 'fold' && a2) {
                                 if (a1 === 'shove') ad(bn, 'B_AI', fc(a2));
