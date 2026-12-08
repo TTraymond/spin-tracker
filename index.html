@@ -16037,5 +16037,150 @@ try {
 } catch (e) { console.error('uiLev', e); }
 
 </script>
+<script>
+// ===================== 139. COACH NITRO : priorités « toi vs field », exploits auto (fiche + Mode table), profils coach, restauration GTO+ =====================
+try {
+  // ---------- 1. Toi vs field, spot par spot (mains Nitro, résultats réels en BB/main) ----------
+  const NV = { c: null, busy: false, ver: 0 };
+  const nvRx = /^(.+?) (folds|checks|calls|bets|raises)(?: (\d+))?(?: to (\d+))?( and is all-in)?/;
+  const nvActs = L => { const o = []; for (const l of L || []) { const m = nvRx.exec(l); if (m) o.push([m[1], m[2], +(m[4] || m[3] || 0), !!m[5]]); } return o; };
+  const nvRoles = h => { let sb = null, bb = null; for (const l of h.blinds || []) { let m = /^(.+?) posts small blind/.exec(l); if (m) sb = m[1]; m = /^(.+?) posts big blind/.exec(l); if (m) bb = m[1]; } return [sb, bb]; };
+  const nvInv = (h, p) => { let t = 0; for (const st of ['preflop', 'flop', 'turn', 'river']) { let c = 0; if (st === 'preflop') for (const l of h.blinds || []) { const m = /^(.+?) posts (?:small|big) blind (\d+)/.exec(l); if (m && m[1] === p) c = +m[2]; }
+      for (const a of nvActs(h[st])) { if (a[0] !== p) continue; if (a[1] === 'calls' || a[1] === 'bets') c += a[2]; else if (a[1] === 'raises') c = a[2]; } t += c; } return t; };
+  const nvNet = (h, p) => { let w = 0; for (const l of h.summary || []) { const m = /^Seat \d+: (.+?) (?:\(.*?\) )*(?:showed \[.*?\] and )?won (\d+)/.exec(l); if (m && m[1] === p) w += +m[2]; } return (w - nvInv(h, p)) / h.bb; };
+  const nvBk = e => e <= 10 ? '≤10 BB' : e <= 15 ? '11-15 BB' : '>15 BB';
+  function nvSpots(h) {
+    const out = [], [sb, bb] = nvRoles(h); if (!bb) return out;
+    const pl = h.players, st = h.stacks, b = h.bb, n = pl.length, A = nvActs(h.preflop); if (!A.length) return out;
+    const bk = (p, q) => nvBk(Math.min(st[p], st[q]) / b);
+    if (n === 2 && A[0][0] === sb) {
+      out.push(['HU BTN : premier coup', bk(sb, bb), sb]);
+      if (A.length > 1 && A[1][0] === bb) { const a = A[0];
+        if (a[1] === 'raises' && !a[3] && a[2] / b <= 2.05) out.push(['HU BB face au min-raise', bk(sb, bb), bb]);
+        if (a[1] === 'raises' && !a[3] && a[2] / b > 2.05) out.push(['HU BB face à une relance > 2 BB', bk(sb, bb), bb]);
+        if (a[1] === 'raises' && a[3]) out.push(['HU BB face au shove', bk(sb, bb), bb]);
+        if (a[1] === 'calls') out.push(['HU BB face au limp', bk(sb, bb), bb]); }
+    }
+    if (n === 3) { const btn = pl.find(p => p !== sb && p !== bb);
+      if (btn && A[0][0] === btn) {
+        out.push(['3-way BTN : premier coup', nvBk(Math.min(...Object.values(st)) / b), btn]);
+        if (A.length > 1 && A[1][0] === sb) {
+          if (A[0][1] === 'raises' && A[0][3]) { out.push(['3-way SB face au shove BTN', bk(sb, btn), sb]); if (A[1][1] === 'folds' && A.length > 2) out.push(['3-way BB face au shove BTN (SB fold)', bk(bb, btn), bb]); }
+          if (A[0][1] === 'raises' && !A[0][3] && A[1][1] === 'folds' && A.length > 2) out.push(['3-way BB face à la relance BTN (SB fold)', bk(bb, btn), bb]);
+          if (A[0][1] === 'folds') out.push(['3-way SB contre BB : premier coup', bk(sb, bb), sb]);
+          if (A[0][1] === 'folds' && A.length > 2 && A[1][1] === 'calls') out.push(['3-way BB face au limp SB', bk(sb, bb), bb]);
+        } } }
+    const F = nvActs(h.flop);
+    if (F.length && !A.some(x => x[3])) for (let i = 0; i < F.length; i++) { const a = F[i]; if (a[1] !== 'bets') continue;
+      const r = F.slice(i + 1).find(q => q[0] !== a[0]); if (r) out.push(['Flop face à une mise', a[2] <= b * 1.05 ? '1 BB' : '> 1 BB', r[0]]);
+      for (const q of F.slice(i + 1)) { if (q[1] === 'raises') { if (F.slice(0, i).some(x => x[0] === q[0] && x[1] === 'checks')) out.push(['Flop face au check-raise', '', a[0]]); break; } }
+      break; }
+    return out;
+  }
+  async function nvCompute(hero) {
+    const key = hero + '|' + allParsedHands.length; if (NV.c && NV.c.key === key) return NV.c; if (NV.busy) return null;
+    try { const z = await localforage.getItem('nv_cache'); if (z && z.key === key && z.v === 1) { NV.c = z; NV.ver++; return NV.c; } } catch (e) { }
+    NV.busy = true;
+    try {
+      const S = new Map(); let tot = 0, hs = 0, i = 0;
+      const add = (k, g, v) => { const kk = k + '§' + g; let o = S.get(kk); if (!o) S.set(kk, o = { n: 0, s: 0, q: 0 }); o.n++; o.s += v; o.q += v * v; };
+      for (const h of allParsedHands) {
+        if (++i % 4000 === 0) await new Promise(r => setTimeout(r, 0));
+        if (!h || !h.bb || !(h.buyin > 0) || !/nitro/i.test(h.name || '')) continue;
+        const me = h.players.includes(hero); if (me) { tot++; try { hs += nvNet(h, hero); } catch (e) { } }
+        let sp; try { sp = nvSpots(h); } catch (e) { continue; }
+        for (const [lab, d, p] of sp) { let v; try { v = nvNet(h, p); } catch (e) { continue; } if (!isFinite(v)) continue; add(lab + (d ? ' · ' + d : ''), p === hero ? 'h' : 'f', v); }
+      }
+      const rows = [];
+      for (const [kk, o] of S) { const [k, g] = kk.split('§'); if (g !== 'h') continue; const f = S.get(k + '§f'); if (!f || o.n < 100 || f.n < 100) continue;
+        const mh = o.s / o.n, mf = f.s / f.n, vh = Math.max(0, o.q / o.n - mh * mh), vf = Math.max(0, f.q / f.n - mf * mf), se = Math.sqrt(vh / o.n + vf / f.n), d = mh - mf;
+        rows.push({ k, n: o.n, mh, mf, d, ci: 1.96 * se, imp: tot ? d * o.n / tot * 100 : 0 }); }
+      rows.forEach(r => r.cls = r.d - r.ci > 0 ? 'keep' : (r.n >= 300 && r.d < 0.1) ? 'work' : 'ok');
+      NV.c = { key, v: 1, tot, wr: tot ? 100 * hs / tot : 0, rows }; NV.ver++; try { await localforage.setItem('nv_cache', NV.c); } catch (e) { } return NV.c;
+    } finally { NV.busy = false; }
+  }
+  const nvF = (v, k = 2) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(k);
+  function nvRow(r) {
+    const col = r.cls === 'keep' ? 'text-emerald-300' : r.cls === 'work' ? 'text-amber-300' : 'text-slate-300';
+    return `<div class="rounded-xl px-3 py-2 bg-slate-950/60 border border-white/5"><div class="font-bold text-slate-100 text-sm">${esc(r.k)}</div>
+      <div class="text-[11px] text-slate-400">${r.n.toLocaleString('fr-FR')} mains · toi <b class="text-slate-200">${nvF(r.mh)}</b> · field ${nvF(r.mf)} BB/main · écart <b class="${col}">${nvF(r.d)}</b> ± ${r.ci.toFixed(2)}</div></div>`;
+  }
+  function nvHtml(C) {
+    const keep = C.rows.filter(r => r.cls === 'keep').sort((a, b) => b.imp - a.imp).slice(0, 4), work = C.rows.filter(r => r.cls === 'work').sort((a, b) => a.d - b.d || b.n - a.n).slice(0, 5);
+    const all = C.rows.slice().sort((a, b) => a.d - b.d);
+    const tbl = `<table class="w-full text-xs mt-2"><thead><tr class="text-slate-400 text-left"><th class="py-1 pr-2">Spot</th><th class="pr-2">Mains</th><th class="pr-2">Toi</th><th class="pr-2">Field</th><th class="pr-2">Écart ±95 %</th><th>Verdict</th></tr></thead><tbody>${all.map(r => `<tr class="border-t border-white/5"><td class="py-1 pr-2 text-slate-200">${esc(r.k)}</td><td class="pr-2">${r.n}</td><td class="pr-2">${nvF(r.mh)}</td><td class="pr-2">${nvF(r.mf)}</td><td class="pr-2 ${r.cls === 'keep' ? 'text-emerald-300' : r.cls === 'work' ? 'text-amber-300' : ''}">${nvF(r.d)} ± ${r.ci.toFixed(2)}</td><td>${r.cls === 'keep' ? 'À garder' : r.cls === 'work' ? 'À travailler' : 'OK'}</td></tr>`).join('')}</tbody></table>`;
+    return `<div class="pc mb-4" id="nvCard"><div class="flex flex-wrap items-baseline gap-2 mb-1"><div class="h3t !mb-0">🎯 Coach Nitro : toi face au field</div><span class="text-xs text-slate-400">${C.tot.toLocaleString('fr-FR')} mains Nitro · ${nvF(C.wr, 1)} BB/100 mains</span></div>
+      <p class="text-xs text-slate-400 mb-3">Ton résultat réel dans chaque spot (BB par main, de la décision à la fin du coup), comparé à tes adversaires Nitro au même poste et à la même profondeur. Un écart à la chart GTO qui fait mieux que le field est un exploit à garder.</p>
+      <div class="grid sm:grid-cols-2 gap-3"><div><div class="text-sm font-bold text-amber-300 mb-2">À travailler (aucun avantage sur le field)</div><div class="space-y-2">${work.map(nvRow).join('') || '<div class="text-xs text-slate-500">Rien à signaler.</div>'}</div></div>
+      <div><div class="text-sm font-bold text-emerald-300 mb-2">À garder (tu fais mieux que le field)</div><div class="space-y-2">${keep.map(nvRow).join('') || '<div class="text-xs text-slate-500">Pas encore d\'écart sûr.</div>'}</div></div></div>
+      <details class="mt-3"><summary class="text-xs text-slate-300 cursor-pointer">Tous les spots (${all.length})</summary>${tbl}</details>
+      <p class="text-[11px] text-slate-500 mt-2">Résultats réels, pas l'EV ajustée des tapis : regarde les spots serrés en cEV. « Mes priorités » et les jeux restent basés sur l'EV perdue face à la référence (Nash / modèle du field).</p></div>`;
+  }
+  async function nvPaint() {
+    const host = document.getElementById('tab-hud'), hero = playerSelect.value; if (!host || !hero || !allParsedHands.length) return;
+    let box = document.getElementById('nvBox'); if (!box) { box = document.createElement('div'); box.id = 'nvBox'; host.insertBefore(box, host.firstChild); }
+    const key = hero + '|' + allParsedHands.length;
+    if (NV.c && NV.c.key === key) { if (box.dataset.v !== String(NV.ver)) { box.innerHTML = nvHtml(NV.c); box.dataset.v = String(NV.ver); } return; }
+    box.innerHTML = '<div class="pc mb-4 text-sm text-slate-400">🎯 Coach Nitro : calcul de tes résultats face au field…</div>';
+    const C = await nvCompute(hero); if (C && playerSelect.value === hero) { box.innerHTML = nvHtml(C); box.dataset.v = String(NV.ver); }
+  }
+  window.nvPaint = nvPaint;
+  { const _st = showTab; showTab = function (t) { const r = _st.apply(this, arguments); if (t === 'hud') setTimeout(() => { try { nvPaint(); } catch (e) { console.error('nvPaint', e); } }, 50); return r; }; }
+  { const _ta = triggerAnalysis; triggerAnalysis = function () { const r = _ta.apply(this, arguments); setTimeout(() => { try { const h = document.getElementById('tab-hud'); if (h && !h.classList.contains('hidden')) nvPaint(); } catch (e) { } }, 400); return r; }; }
+
+  // ---------- 2. Exploit (auto) : fiche joueur + Mode table ----------
+  const NX = new Map();
+  function nvExpl(hero, p) {
+    const k = hero + '|' + p + '|' + (typeof dKey === 'function' ? dKey() : '') + '|' + customTags.length; if (NX.has(k)) return NX.get(k);
+    let v = null; try { const r = rpPlanFor(hero, p); if (r && r.plan) { const L = r.plan.filter(x => x.area !== 'Principe' && x.pr > 0).slice(0, 3); v = { n: r.T && r.T.tot ? r.T.tot.n : 0, L }; } } catch (e) { console.error('nvExpl', e); }
+    if (NX.size > 400) NX.clear(); NX.set(k, v); return v;
+  }
+  function nvExplHtml(hero, p, compact) {
+    const x = nvExpl(hero, p);
+    const head = `<div class="text-xs font-bold text-indigo-200 mb-1">🧠 Exploit (auto)${compact ? ' · ' + esc(p) : ''} <span class="font-normal text-slate-400">— recalculé à chaque import, ta note perso n'est pas touchée</span></div>`;
+    if (!x || !x.L.length) return `<div class="rounded-xl border border-white/10 bg-slate-800/40 p-2 mb-2">${head}<div class="text-xs text-slate-400">Pas assez de mains pour un ajustement fiable${x && x.n ? ` (${x.n} mains)` : ''} : joue ta chart.</div></div>`;
+    return `<div class="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-2 mb-2">${head}<ul class="space-y-1">${x.L.map(l => `<li class="text-xs text-slate-200"><b class="text-indigo-200">${esc(l.area)}</b> : ${esc(l.txt)}${compact ? '' : ` <span class="text-slate-400">(${esc(l.why || '')})</span>`}</li>`).join('')}</ul></div>`;
+  }
+  window.nvExplHtml = nvExplHtml;
+  { const _fh = fiHtml; fiHtml = function (p) { const h = _fh.apply(this, arguments); let x = ''; try { x = nvExplHtml(playerSelect.value, p, false); } catch (e) { } return x + h; }; }
+  { const _rm = renderMt; renderMt = function () { const r = _rm.apply(this, arguments);
+      try { const el = document.getElementById('mtBox'), hero = playerSelect.value; if (el && hero) { const seats = (MT.tg || []).map((t, k) => k > 0 && t && String(t).startsWith('p:') ? t.slice(2) : null).filter(Boolean);
+          let b = document.getElementById('nvMt'); if (!seats.length) { if (b) b.remove(); } else { if (!b) { b = document.createElement('div'); b.id = 'nvMt'; b.className = 'mt-3'; el.appendChild(b); } b.innerHTML = seats.map(p => nvExplHtml(hero, p, true)).join(''); } } } catch (e) { console.error('nvMt', e); }
+      return r; }; }
+
+  // ---------- 3. Profils coach (PA) : pack de tags optionnel, calibré sur ton field ----------
+  function nvDefsPA(a) {
+    const c = (x, lo = 3, hi = 95) => Math.round(Math.max(lo, Math.min(hi, x)));
+    const mk = (label, s1, o1, v1, s2 = 'none', o2 = '>', v2 = 0) => ({ label, stat1: s1, op1: o1, val1: v1, stat2: s2, op2: o2, val2: v2, pack: 'pa', sdv: 2 });
+    return [
+      mk('PA · iso-shoveur sur limp (limpe tes grosses mains)', 'bblSh', '>', c(a.bblSh + 10)),
+      mk('PA · iso non all-in fréquent (paie plus large, 3-bet shove)', 'bblRz', '>', c(a.bblRz + 8)),
+      mk('PA · fold au min-raise (vole large au min-raise)', 'f2m', '>', c(a.f2m + 12)),
+      mk('PA · re-shove le min-raise (open-shove plutôt que min-raise)', 'rs2m', '>', c(a.rs2m + 8)),
+      mk('PA · shove trop serré ≤8 BB (paie-le moins, vole plus)', 'osv8', '<', c(a.osv8 - 10)),
+      mk('PA · paie trop les tapis 8-12 BB (shove value, pas de bluff)', 'csv12', '>', c(a.csv12 + 10)),
+      mk('PA · HU défense faible en BB (open / min-raise large)', 'huDef', '<', c(a.huDef - 10)),
+      mk('PA · va trop au showdown (value fine, zéro bluff)', 'wtsd', '>', c(a.wtsd + 8), 'wsd', '<', c(a.wsd))
+    ];
+  }
+  async function nvAddPA() { const m = document.getElementById('tpMsg'); let a; try { a = xAvg(); } catch (e) { a = null; }
+    if (!a || !playerSelect.value) { if (m) m.textContent = 'Charge d\'abord tes HH et choisis ton pseudo.'; return; }
+    const have = new Set(customTags.map(c => c.label)), add = nvDefsPA(a).filter(d => !have.has(d.label)); add.forEach(d => customTags.push(d)); await localforage.setItem('tags', customTags);
+    if (m) m.textContent = `${add.length} profil(s) coach PA ajouté(s), seuils calibrés sur ton field. Ils se combinent avec la profondeur, la position et le format déjà pris en compte par les profils Nitro.`; triggerAnalysis(); }
+  async function nvDelPA() { const n0 = customTags.length; customTags = customTags.filter(c => c.pack !== 'pa'); await localforage.setItem('tags', customTags); const m = document.getElementById('tpMsg'); if (m) m.textContent = `${n0 - customTags.length} profil(s) coach retiré(s).`; triggerAnalysis(); }
+  window.nvAddPA = nvAddPA; window.nvDelPA = nvDelPA;
+  const nvBtns = () => { const b = document.querySelector('button[onclick="tpDelN()"]'); if (!b || document.getElementById('nvPaBtn')) return;
+    b.insertAdjacentHTML('afterend', `<button id="nvPaBtn" onclick="nvAddPA()" class="px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-600 text-white text-xs font-semibold">🧠 Ajouter les profils coach (PA)</button><button onclick="nvDelPA()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs">Retirer les profils coach</button>`); };
+  nvBtns(); document.addEventListener('click', () => setTimeout(nvBtns, 0), true);
+
+  // ---------- 4. Restauration : recharger les solves GTO+ (flop et turn) après import d'une sauvegarde ----------
+  { const _br = bkRestore; bkRestore = async function () { const r = await _br.apply(this, arguments);
+      try { GTP = (await localforage.getItem('gtp_db')) || {}; try { _gtpCat.clear(); } catch (e) { } try { _tdC = null; } catch (e) { } } catch (e) { console.error('restore gtp', e); }
+      try { GTT = (await localforage.getItem('gtt_db')) || {}; try { _gttDec = null; _gttLk.clear(); } catch (e) { } } catch (e) { console.error('restore gtt', e); }
+      NV.c = null; NX.clear(); try { await localforage.removeItem('nv_cache'); } catch (e) { } return r; }; }
+  setTimeout(() => { try { const h = document.getElementById('tab-hud'); if (h && !h.classList.contains('hidden')) nvPaint(); } catch (e) { } }, 1500);
+} catch (e) { console.error('coachNitro', e); }
+
+</script>
 </body>
 </html>
