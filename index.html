@@ -16217,6 +16217,27 @@ try {
   setTimeout(() => { try { const h = document.getElementById('tab-hud'); if (h && !h.classList.contains('hidden')) nvPaint(); } catch (e) { } }, 1500);
 } catch (e) { console.error('coachNitro', e); }
 
+// ===================== 140. VRAIS REG / FISH : volume contre toi + profil (masterclass Expresso : sans info = récréatif) =====================
+try {
+  let _nvSp = null;
+  function nvSpins() { const k = allParsedHands.length; if (_nvSp && _nvSp.k === k) return _nvSp.m; const m = new Map();
+    for (const h of allParsedHands) { if (!h || !(h.buyin > 0) || !/nitro/i.test(h.name || '')) continue; const t = h.tid || h.id; for (const p of h.players) { let s = m.get(p); if (!s) m.set(p, s = new Set()); s.add(t); } }
+    const o = new Map(); m.forEach((s, p) => o.set(p, s.size)); _nvSp = { k, m: o }; return o; }
+  window.nvSpins = nvSpins;
+  { const _bp = buildProfiles; buildProfiles = function () { const P = _bp.apply(this, arguments); if (P && !P.__nvsp) { try { const S = nvSpins(); Object.keys(P).forEach(p => { if (P[p] && typeof P[p] === 'object') P[p].sp = S.get(p) || 0; }); Object.defineProperty(P, '__nvsp', { value: true, enumerable: false }); } catch (e) { console.error('nvSpins', e); } } return P; }; }
+  // Reg : ≥ 6 spins contre toi (ou 3–5 spins avec un profil de reg : PFR ≥ 30 %, limp ≤ 10 %), sans profil de fish. Fish = le reste (≥ 10 mains vues).
+  function nvBase(o, avg) { const n = Math.max(1, o.n), v = 100 * o.vpip / n, pf = 100 * o.pfr / n, l = 100 * o.limp / n, sp = o.sp || 0;
+    const fishy = l > Math.max(15, (avg.limp || 0) + 3) || (v > avg.vpip + 12 && pf < avg.pfr + 8);
+    if (sp >= 6) return fishy ? 'Fish' : 'Reg';
+    if (sp >= 3 && pf >= 30 && l <= 10 && !fishy) return 'Reg';
+    return 'Fish'; }
+  window.nvBase = nvBase;
+  { const _to = tagsOf; tagsOf = function (o, avg) { const t = _to.apply(this, arguments); try { if (t && t.length && t[0] !== '?' && o && o.sp != null) t[0] = nvBase(o, avg); } catch (e) { } return t; }; }
+  const nvRegNote = () => { const b = document.getElementById('nvPaBtn'); if (!b || document.getElementById('nvRegNote')) return;
+    b.parentElement.insertAdjacentHTML('afterend', '<p id="nvRegNote" class="text-[11px] text-slate-400 mt-2">Reg / Fish : <b>Reg</b> = au moins 6 spins Nitro contre toi (ou 3 à 5 avec PFR ≥ 30 % et limp ≤ 10 %), sans profil de fish ; <b>Fish</b> = les autres joueurs vus au moins 10 mains (sans info = récréatif, comme le conseille la masterclass). Un habitué qui limpe beaucoup ou joue trop de mains reste Fish.</p>'); };
+  document.addEventListener('click', () => setTimeout(nvRegNote, 50), true);
+} catch (e) { console.error('regFish', e); }
+
 </script>
 </body>
 </html>
