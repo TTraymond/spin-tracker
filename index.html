@@ -16132,7 +16132,7 @@ try {
   const NX = new Map();
   function nvExpl(hero, p) {
     const k = hero + '|' + p + '|' + (typeof dKey === 'function' ? dKey() : '') + '|' + customTags.length; if (NX.has(k)) return NX.get(k);
-    let v = null; try { const r = rpPlanFor(hero, p); if (r && r.plan) { const L = r.plan.filter(x => x.area !== 'Principe' && x.pr > 0).slice(0, 3); v = { n: r.T && r.T.tot ? r.T.tot.n : 0, L }; } } catch (e) { console.error('nvExpl', e); }
+    let v = null; try { const r = rpPlanFor(hero, p); if (r && r.plan) { const L = r.plan.filter(x => x.area !== 'Principe' && x.pr > 0).slice(0, 3); v = { n: r.T && r.T.tot ? r.T.tot.n : 0, L, T: r.T, all: r.plan }; } } catch (e) { console.error('nvExpl', e); }
     if (NX.size > 400) NX.clear(); NX.set(k, v); return v;
   }
   function nvExplHtml(hero, p, compact) {
@@ -16143,10 +16143,46 @@ try {
   }
   window.nvExplHtml = nvExplHtml;
   { const _fh = fiHtml; fiHtml = function (p) { const h = _fh.apply(this, arguments); let x = ''; try { x = nvExplHtml(playerSelect.value, p, false); } catch (e) { } return x + h; }; }
-  { const _rm = renderMt; renderMt = function () { const r = _rm.apply(this, arguments);
-      try { const el = document.getElementById('mtBox'), hero = playerSelect.value; if (el && hero) { const seats = (MT.tg || []).map((t, k) => k > 0 && t && String(t).startsWith('p:') ? t.slice(2) : null).filter(Boolean);
-          let b = document.getElementById('nvMt'); if (!seats.length) { if (b) b.remove(); } else { if (!b) { b = document.createElement('div'); b.id = 'nvMt'; b.className = 'mt-3'; el.appendChild(b); } b.innerHTML = seats.map(p => nvExplHtml(hero, p, true)).join(''); } } } catch (e) { console.error('nvMt', e); }
-      return r; }; }
+  // Mode table : le conseil n° 1 dans la carte du siège, au-dessus des stats (visible même si « Tags + stats » est coupé) ; 🧠 = les 3 conseils
+  const NVX = new Set(), NXQ = new Set();
+  const nvKey = (hero, p) => hero + '|' + p + '|' + (typeof dKey === 'function' ? dKey() : '') + '|' + customTags.length;
+  // conseils du siège, filtrés sur le stack effectif, la position et le format (HU / 3-way)
+  const MT_ORD = { BTN: 0, SB: 1, BB: 2 };
+  function nvSeatLines(x, k) {
+    const hu = MT.fmt === 'HU', me = mtPosOf(0), vp = mtPosOf(k), eff = Math.min(+mtQ(MT.st[k]) || 10, +mtQ(MT.st[0]) || 10);
+    const meFirst = hu ? me !== 'BB' : MT_ORD[me] < MT_ORD[vp], out = [];
+    const rows = (x.T && x.T.rows) || [], r = rows.slice().sort((a, b) => Math.abs(a.S - eff) - Math.abs(b.S - eff))[0];
+    if (r && Math.abs(r.S - eff) <= 2) {
+      const shv = () => { if (r.cB && r.cB.n >= 6 && r.nash) { const d = r.myPush - r.nash.pushPct; if (Math.abs(d) >= 3) out.push({ area: `Ton shove · ≈${r.S} BB`, txt: `${d > 0 ? 'Élargis' : 'Resserre'} : ${r.myPush.toFixed(0)} % des mains au lieu de ${r.nash.pushPct.toFixed(0)} % (Nash). Il paie ${r.cB.p.toFixed(0)} % (Nash ${r.nash.callPct.toFixed(0)} %).`, pr: 100 }); } };
+      const cal = () => { if (r.pS && r.pS.n >= 6 && r.nash) { const d = r.myCall - r.nash.callPct; if (Math.abs(d) >= 3) out.push({ area: `Son shove · ≈${r.S} BB`, txt: `Paie plus ${d > 0 ? 'large' : 'serré'} : ${r.myCall.toFixed(0)} % des mains au lieu de ${r.nash.callPct.toFixed(0)} %. Il shove ${r.pS.p.toFixed(0)} % (Nash ${r.nash.pushPct.toFixed(0)} %).`, pr: 99 }); } };
+      if (meFirst) { shv(); cal(); } else { cal(); shv(); }
+      if (!hu && vp === 'BTN' && r.pBT && r.pBT.n >= 6 && r.pBT.p > r.nash.pushPct + 8) out.push({ area: `BTN · ≈${r.S} BB`, txt: `Il shove large au bouton (${r.pBT.p.toFixed(0)} %) : défends plus large au SB/BB avec A-x, K-x et les paires.`, pr: 98 });
+    }
+    const keep = l => { const a = l.area || '';
+      if (/^Push\/fold|^3-max/.test(a)) return false;
+      if (/≤ ?8 BB/.test(a)) return eff <= 9;
+      if (/^Heads-up/.test(a)) return hu;
+      if (/^Min-raise|^Après relance/.test(a)) return eff > 8;
+      if (/^BB vs limp/.test(a)) return vp === 'BB';
+      return true; };
+    (x.all || []).filter(l => l.area !== 'Principe' && l.pr > 0 && keep(l)).forEach(l => out.push(l));
+    return { eff, L: out.slice(0, 3) };
+  }
+  function nvTip(hero, p, k) {
+    const key = nvKey(hero, p);
+    if (!NX.has(key)) { if (!NXQ.has(key)) { NXQ.add(key); setTimeout(() => { try { nvExpl(hero, p); } catch (e) { } NXQ.delete(key); try { renderMt(); } catch (e) { } }, 60); }
+      return `<div class="mt-1 text-[11px] text-slate-400">🧠 calcul des conseils…</div>`; }
+    const x0 = NX.get(key); if (!x0) return `<div class="mt-1 text-[11px] text-slate-500">🧠 pas assez de mains : joue ta charte</div>`;
+    const x = nvSeatLines(x0, k);
+    if (!x.L.length) return `<div class="mt-1 text-[11px] text-slate-500">🧠 rien de net à ${x.eff} BB : joue ta charte</div>`;
+    const open = NVX.has(k + '|' + p), L = open ? x.L : x.L.slice(0, 1);
+    return `<div data-nvx="${k}|${esc(p)}" role="button" class="mt-1 rounded-lg bg-indigo-500/15 border border-indigo-400/30 px-1.5 py-1 text-left">${L.map((l, i) => `<div class="text-[11px] leading-snug text-indigo-100" ${open ? '' : 'style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden"'}>${i ? '' : '🧠 '}<b>${esc(l.area)}</b> : ${esc(l.txt)}</div>`).join('<div class="h-1"></div>')}${x.L.length > 1 ? `<div class="text-[10px] text-indigo-300 mt-0.5">${open ? '▲ réduire' : '▼ ' + (x.L.length - 1) + ' autre(s) conseil(s)'}</div>` : ''}</div>`;
+  }
+  { const _sh = mtSeatHtml; mtSeatHtml = function (k, hero, x, y, mini) { let h = _sh.apply(this, arguments);
+      try { const tg = MT.tg[k] || 'f'; if (k > 0 && String(tg).startsWith('p:')) { const tip = nvTip(hero, tg.slice(2), k); h = h.replace(/(<div class="text-\[11px\] text-slate-400 truncate">[\s\S]*?<\/div>)/, '$1' + tip); } } catch (e) { console.error('nvTip', e); }
+      return h; }; }
+  document.addEventListener('click', e => { const t = e.target.closest && e.target.closest('[data-nvx]'); if (!t) return; e.stopPropagation(); e.preventDefault(); const v = t.dataset.nvx; if (NVX.has(v)) NVX.delete(v); else NVX.add(v); try { renderMt(); } catch (x) { } }, true);
+  { const _rm = renderMt; renderMt = function () { const r = _rm.apply(this, arguments); try { const b = document.getElementById('nvMt'); if (b) b.remove(); } catch (e) { } return r; }; }
 
   // ---------- 3. Profils coach (PA) : pack de tags optionnel, calibré sur ton field ----------
   function nvDefsPA(a) {
