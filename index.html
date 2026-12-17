@@ -8107,11 +8107,19 @@
         function mtApply(x) { MT.fmt = x.fmt; MT.btn = x.btn; MT.st = x.st.slice(); MT.tg = x.tg.slice(); MT.sit = x.sit; mtCell = x.cell == null ? null : x.cell; }
         (async () => { try { const d = await localforage.getItem('mt_cfg'); if (d && d.st) MT = { ...MT, ...d }; } catch (e) { } })();
         const mtSave = () => { try { localforage.setItem('mt_cfg', MT); } catch (e) { } };
-        const MT_POS = ['BTN', 'SB', 'BB'], MT_STK = [3, 5, 7, 10, 13, 15, 20];
+        const MT_POS = ['BTN', 'SB', 'BB'], MT_STK = [15, 13, 11, 9, 7, 5, 3];
         const mtN = () => MT.fmt === 'HU' ? 2 : 3;
         // sièges physiques : 0 = moi (en bas), 1 = à gauche, 2 = à droite ; le jeu tourne 0 → 1 → 2 (le bouton passe à gauche)
         function mtPosOf(k) { return MT.fmt === 'HU' ? (k === MT.btn % 2 ? 'SB' : 'BB') : MT_POS[(k - MT.btn + 3) % 3]; }
         const mtQ = v => Math.max(1, Math.min(60, Math.round(2 * (+v || 0)) / 2));
+        // HU : rapport de tapis vilain / moi (petit ≤ 0,5 ; gros ≥ 2), comme les node locks RocketSolver
+        const mtRatio = () => { const a = mtQ(MT.st[0]), b = mtQ(MT.st[1]), r = b / a; return r <= .5 ? 'petit' : r >= 2 ? 'gros' : 'egal'; };
+        const MT_RLAB = { egal: 'égal', gros: 'gros', petit: 'petit' };
+        function mtRatioHtml(big) { const cur = mtRatio(), E = Math.min(mtQ(MT.st[0]), mtQ(MT.st[1]));
+            const b = (v, l, t) => `<button data-mt="ratio" data-v="${v}" title="${t}" class="min-h-[44px] ${big ? 'flex-1' : 'w-full'} rounded-xl text-sm font-black px-2 ${cur === v ? 'bg-yellow-400 text-slate-900 ring-2 ring-white' : 'bg-slate-800/95 text-slate-100 border border-white/15'}">${l}</button>`;
+            const bs = b('egal', '= Égal', 'Vilain a le même tapis que toi (' + E + ' BB)') + b('gros', '▲ Gros', 'Vilain a au moins 2 fois ton tapis : toi ' + E + ' BB, lui ' + 2 * E + ' BB') + b('petit', '▼ Petit', 'Vilain a au plus la moitié de ton tapis : lui ' + E + ' BB, toi ' + 2 * E + ' BB');
+            return big ? `<div class="mt-1.5"><div class="text-[10px] uppercase font-bold text-slate-400 mb-1">Stack vilain</div><div class="flex gap-1.5">${bs}</div></div>`
+                : `<div class="absolute z-10 flex flex-col gap-1.5" style="left:3%;top:8px;width:21%;max-width:130px"><div class="text-[10px] uppercase font-bold text-emerald-100/80 text-center">Stack vilain</div>${bs}</div>`; }
         const mtNorm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
         const mtLab = (tg, hero) => !tg || tg === 'f' ? 'Field moyen' : tg === 'g' ? '📘 Théorie' : tg.startsWith('m:') ? '✍️ ' + tg.slice(2) : tg.startsWith('a:') ? '🏷️ ' + tg.slice(2) : simLabel(tg, hero);
         const mtShort = (s, n = 14) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
@@ -8131,6 +8139,7 @@
             const n = mtN(), hu = MT.fmt === 'HU', me = mtPosOf(0), seat = { BTN: 'f', SB: 'f', BB: 'f' }, st = { BTN: 10, SB: 10, BB: 10 };
             for (let k = 0; k < n; k++) { const p = mtPosOf(k); st[p] = mtQ(MT.st[k]); if (k) seat[p] = MT.tg[k] || 'f'; }
             if (hu) st.BTN = st.SB;
+            { const ty = {}; for (let k = 1; k < n; k++) if (MT.tg[k] === 'a:Reg' && MT.rty && MT.rty[k]) ty[mtPosOf(k)] = MT.rty[k]; Object.defineProperty(seat, '_ty', { value: ty, enumerable: false }); }
             // préflop complet (module 67) : en HU tout passe par le nouveau moteur ; en 3-way il prend aussi le blind vs blind (BTN fold). L'ancien moteur push/fold ne tourne que s'il n'y a rien.
             { let P = []; try { if (hu) P = pfSits(hero, me, st, seat, false); else { P = pf3Sits(hero, me, st, seat); if (me !== 'BTN') P.push(...pfSits(hero, me, st, seat, true)); } } catch (e) { console.error('pfSits', e); }
                 if (P.length) { P.forEach(x => x.path = mtPathOf(x.id, me)); return { S: P, me, st, seat }; } }
@@ -8209,7 +8218,7 @@
         // --- affichage ---
         const MT_COL = { shove: '#dc2626', call: '#059669', fold: '#1e293b', check: '#64748b' };
         function mtDots(n) { return relBadge(n); }
-        function mtSeatHtml(k, hero, x, y, mini) {
+        function mtSeatHtml0(k, hero, x, y, mini) {
             const pos = mtPosOf(k), me = k === 0, tg = MT.tg[k] || 'f', isB = k === MT.btn % mtN(), P = me ? null : (() => { try { return buildProfiles()[tg.startsWith('p:') ? tg.slice(2) : '']; } catch (e) { return null; } })();
             let sub = '', chips = ''; if (!me) { if (tg.startsWith('p:')) { const t = _mtIx && _mtIx.tg[tg.slice(2)]; sub = `${P ? P.n : 0} mains`; try { chips = typeof HUDC !== 'undefined' && HUDC.show === 'none' ? '' : stChipsHtml(tg.slice(2), 2, true, MT.fmt === 'HU' ? 'HU' : '3M'); } catch (e) { } } else if (tg.startsWith('m:')) { const m = MT.man[tg.slice(2)] || {}; sub = `saisie : shove ${m.sh ?? '—'} % · call ${m.ca ?? '—'} %`; } else { sub = tg === 'f' ? 'touche pour choisir' : tg === 'g' ? 'joue exactement tes charts' : 'profil'; if (tg.startsWith('a:')) try { chips = stTagChip(tg.slice(2)); } catch (e) { } } }
             const pc = pos === 'BTN' ? 'bg-amber-500 text-slate-900' : pos === 'SB' ? 'bg-sky-600 text-white' : 'bg-violet-600 text-white';
@@ -8218,9 +8227,11 @@
                 <div class="flex items-center justify-between gap-1 mb-1"><span class="text-xs font-black px-2 py-1 rounded-lg ${pc}">${pos}</span><span class="flex items-center gap-1.5">
                     <button data-mt="sel" data-k="${k}" data-tog="1" aria-label="Modifier le stack de ce siège" class="w-10 h-10 rounded-full text-sm font-black border-2 ${on ? 'bg-yellow-400 text-slate-900 border-yellow-300' : 'bg-transparent text-slate-400 border-slate-500'}">M</button>
                     <button data-mt="btn" data-k="${k}" aria-label="Mettre le bouton ici" class="w-10 h-10 rounded-full text-sm font-black border-2 ${isB ? 'bg-white text-slate-900 border-amber-400 shadow' : 'bg-transparent text-slate-500 border-slate-600 border-dashed'}">D</button></span></div>
-                ${me ? `<div class="text-sm font-bold text-indigo-200 truncate px-1">Moi</div>` : `<button data-mt="pick" data-k="${k}" class="w-full text-left rounded-xl bg-slate-800 active:bg-slate-700 px-2 py-2 min-h-[44px]"><div class="text-sm font-bold text-slate-100 truncate">${esc(mtLab(tg, hero))} <span class="text-slate-400">▾</span></div><div class="text-[11px] text-slate-400 truncate">${sub}</div>${chips ? `<div class="mt-1 leading-tight">${chips}</div>` : ''}${!me && tg.startsWith('p:') ? (() => { try { return hud2Html(tg.slice(2), MT.fmt === 'HU' ? 'HU' : '3M'); } catch (e) { return ''; } })() : ''}</button>`}
+                ${me ? `<div class="text-sm font-bold text-indigo-200 truncate px-1">Moi</div>` : `<button data-mt="pick" data-k="${k}" class="w-full text-left rounded-xl bg-slate-800 active:bg-slate-700 px-2 py-2 min-h-[44px]"><div class="text-sm font-bold text-slate-100 truncate">${esc(mtLab(tg, hero) + (tg === 'a:Reg' && MT.fmt === 'HU' && MT.rty && MT.rty[k] ? ' ' + MT.rty[k] : ''))} <span class="text-slate-400">▾</span></div><div class="text-[11px] text-slate-400 truncate">${sub}</div>${chips ? `<div class="mt-1 leading-tight">${chips}</div>` : ''}${!me && tg.startsWith('p:') ? (() => { try { return hud2Html(tg.slice(2), MT.fmt === 'HU' ? 'HU' : '3M'); } catch (e) { return ''; } })() : ''}</button>`}
                 <div class="flex items-center justify-between gap-1 mt-1"><button data-mt="st" data-k="${k}" data-d="-0.5" class="w-11 h-11 rounded-xl bg-slate-800 active:bg-slate-700 text-lg font-bold text-slate-200">−</button><span class="flex items-baseline"><input data-mtin="${k}" type="number" inputmode="decimal" step="0.5" min="1" value="${mtQ(MT.st[k])}" aria-label="Stack ${pos} en BB" class="w-16 bg-transparent text-center text-base font-black text-white rounded-lg py-1 focus:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-yellow-400 [appearance:textfield]"><span class="text-xs text-slate-400">BB</span></span><button data-mt="st" data-k="${k}" data-d="0.5" class="w-11 h-11 rounded-xl bg-slate-800 active:bg-slate-700 text-lg font-bold text-slate-200">+</button></div></div>`;
         }
+        function mtSeatHtml(k, hero, x, y, mini) { const h = mtSeatHtml0(k, hero, x, y, mini); if (MT.fmt !== 'HU' || k !== 1) return h;
+            return mini ? `<div>${h}${mtRatioHtml(true)}</div>` : h + mtRatioHtml(false); }
         function mtGridHtml(s) {
             if (s.pf) return pfGridHtml(s.pf);
             let h = '<div class="grid gap-[2px] select-none mx-auto" style="grid-template-columns:repeat(13,minmax(0,1fr));max-width:min(100%,66vh)">';
@@ -8252,7 +8263,7 @@
         }
         // --- rendu par zones : on ne met à jour que ce qui change, en modifiant les éléments existants (pas de reconstruction de la grille) ---
         let _mtMemo = null, _mtMemo2 = null, _mtRg = null, _mtT = null;
-        const mtKey = hero => [hero, MT.fmt, MT.btn, MT.st.slice(0, mtN()).map(mtQ).join(','), MT.tg.slice(0, mtN()).join(','), dKey(), allParsedHands.length, JSON.stringify(PF_CFG), JSON.stringify(MT.man), typeof s4C !== 'undefined' ? Object.keys(s4C).length : 0].join('|');
+        const mtKey = hero => [hero, MT.fmt, MT.btn, MT.st.slice(0, mtN()).map(mtQ).join(','), MT.tg.slice(0, mtN()).join(','), dKey(), allParsedHands.length, JSON.stringify(PF_CFG), JSON.stringify(MT.man), JSON.stringify(MT.rty || {}), typeof s4C !== 'undefined' ? Object.keys(s4C).length : 0].join('|');
         // calcul mémorisé : même table, mêmes adversaires, mêmes données → aucun recalcul
         function mtComputeM(hero) { const k = mtKey(hero), ref = pfRef(); if (_mtMemo && _mtMemo.k === k && _mtMemo.ref === ref) return _mtMemo.R; const R = mtCompute(hero); _mtMemo = { k, ref, R }; return R; }
         // même table, mais tous les adversaires remplacés par « Field moyen » (comparaison)
@@ -8313,7 +8324,7 @@
                 h += `<button data-mt="cell" data-i="${i}" class="aspect-square rounded-[2px] font-bold leading-none ${mtCell === i ? 'ring-2 ring-white z-10' : ''}" style="background:${bg};color:${fg};font-size:clamp(6px,.75vw,10px)${m ? ';outline:2px solid #fde047;outline-offset:-2px' : ''}">${cname(i)}</button>`; }
             return h + '</div></div>'; }
         function mtCmpHtml(s, hero) { const p = s.pf, A = p.A, cur = i => p.best[i] >= 0 ? A[p.best[i]] : null; let ref, rl;
-            if (MT.cmp === 'f') { let s2 = null; try { const R2 = mtComputeAlt(hero); s2 = R2.S.find(x => x.id === s.id); } catch (e) { console.error('mt alt', e); } const q = s2 && s2.pf; if (!q) return null; ref = i => q.best[i] >= 0 ? q.A[q.best[i]] : null; rl = 'Contre le field moyen'; }
+            if (MT.cmp === 'f') { let s2 = null; try { const R2 = mtComputeAlt(hero); s2 = R2.S.find(x => x.id === s.id); } catch (e) { console.error('mt alt', e); } const q = s2 && s2.pf; if (!q) return null; ref = i => q.best[i] >= 0 ? q.A[q.best[i]] : null; rl = 'Contre le field moyen' + (MT.fmt === 'HU' ? ' · stack ' + MT_RLAB[mtRatio()] : ''); }
             else { ref = i => { let b = null, v = .001; A.forEach(a => { if (p.Ph[a][i] > v) { v = p.Ph[a][i]; b = a; } }); return b; }; rl = 'Ta charte (théorie)'; }
             // deuxième option quand elle est presque aussi bonne (grille d'exploitation : < 0,05 BB ; charte : mélange d'au moins 30 %)
             const sec = (q, i) => { if (!q || q.best[i] < 0 || !(q.gap[i] < .05)) return null; let s2 = null, v2 = -Infinity; q.A.forEach((x, k) => { if (k !== q.best[i] && q.ev[x][i] > v2 && !(q.coh && q.coh.n && x === 'raise')) { v2 = q.ev[x][i]; s2 = x; } }); return s2; };
@@ -8323,7 +8334,7 @@
             let n = 0; const ch = new Uint8Array(169); for (let i = 0; i < 169; i++) { const a = ref(i), b = cur(i); if (a && b && a !== b && cur2(i) !== a && ref2(i) !== b) { ch[i] = 1; n++; } }
             const L = a => pfLab(p.k, a, p.fmt), cnt = {}; for (let i = 0; i < 169; i++) if (ch[i]) { const k = L(ref(i)) + ' → ' + L(cur(i)); cnt[k] = (cnt[k] || 0) + 1; }
             const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} : ${v}`).join(' · ');
-            return `<div class="grid grid-cols-2 gap-2">${mtMiniGrid(ref, () => 0, rl, ref2)}${mtMiniGrid(cur, i => ch[i], 'Contre ' + esc(p.who || 'eux'), cur2)}</div>
+            return `<div class="grid grid-cols-2 gap-2">${mtMiniGrid(ref, () => 0, rl, ref2)}${mtMiniGrid(cur, i => ch[i], 'Contre ' + esc(p.who || 'eux') + (MT.fmt === 'HU' ? ' · stack ' + MT_RLAB[mtRatio()] : ''), cur2)}</div>
                 <div class="text-xs text-slate-300 mt-1.5"><span class="inline-block w-3 h-3 align-middle" style="outline:2px solid #fde047;outline-offset:-2px"></span> <b>${n}</b> main${n > 1 ? 's' : ''} sur 169 change${n > 1 ? 'nt' : ''} d’action${top ? ` <span class="text-slate-400">(${top})</span>` : ''}. <span class="text-slate-400">Case coupée en deux = deux options qui se valent (ou que ta charte mélange) ; elle ne compte pas comme un changement.</span></div>`; }
         function renderMt() {
             const el = document.getElementById('mtBox'); if (!el) return; const hero = playerSelect.value; clearTimeout(_mtT); _mtT = null;
@@ -8414,7 +8425,7 @@
                     ${rec.length ? `<div class="text-[11px] uppercase font-bold text-slate-500 mb-1">Récents</div><div class="flex flex-wrap gap-2 mb-3">${rec.map(t => mtChip(t, hero)).join('')}</div>` : ''}
                     <div id="mtPL" class="space-y-2">${mtSearch(mtPk.q || '').map(mtRowHtml).join('') || '<p class="text-slate-400 text-sm">Aucun joueur.</p>'}</div>`; }
             else if (tab === 'pr') { const tg = _mtIx ? _mtIx.tg : {}, nA = t => Object.keys(tg).filter(p => tg[p].includes(t)).length, arch = (typeof plArch === 'function' ? plArch() : []).filter(t => nA(t));
-                body = `<p class="text-xs text-slate-400 mb-2">Un profil = tous les joueurs de ta base qui portent cette étiquette.</p><div class="flex flex-wrap gap-2">${mtChip('f', hero)}${mtChip('g', hero, 'bg-sky-900/60 text-sky-100 border border-sky-500/40')}${arch.map(t => `<button data-mt="set" data-tg="${esc('a:' + t)}" class="px-3 min-h-[44px] rounded-xl text-sm font-bold bg-slate-800 text-slate-100">🏷️ ${esc(t)} <span class="text-slate-400 font-normal">· ${nA(t)} j.</span></button>`).join('')}</div>`; }
+                body = `<p class="text-xs text-slate-400 mb-2">Un profil = tous les joueurs de ta base qui portent cette étiquette.</p>${MT.fmt === 'HU' ? `<div class="text-[11px] uppercase font-bold text-amber-300 mb-1">Reg repéré en HU (node lock)</div><div class="grid grid-cols-2 gap-2 mb-1">${[['limpeur', 'limpe beaucoup en SB'], ['shoveur', 'shove beaucoup en SB']].map(([t, d]) => `<button data-mt="set" data-tg="a:Reg" data-ty="${t}" class="px-3 min-h-[52px] rounded-xl text-left bg-amber-500/15 border border-amber-500/40 text-amber-100"><div class="text-sm font-black">🏷️ Reg ${t}</div><div class="text-[11px] text-amber-200/70">${d}</div></button>`).join('')}</div><p class="text-[11px] text-slate-500 mb-3">Un reg qui n’est pas dans ta base : choisis ce que tu as remarqué. « Reg » seul = lock reg moyen.</p>` : ''}<div class="flex flex-wrap gap-2">${mtChip('f', hero)}${mtChip('g', hero, 'bg-sky-900/60 text-sky-100 border border-sky-500/40')}${arch.map(t => `<button data-mt="set" data-tg="${esc('a:' + t)}" class="px-3 min-h-[44px] rounded-xl text-sm font-bold bg-slate-800 text-slate-100">🏷️ ${esc(t)} <span class="text-slate-400 font-normal">· ${nA(t)} j.</span></button>`).join('')}</div>`; }
             else { const m = mtPk.m || (mtPk.m = { name: '', sh: '', ca: '', n: 20 }), ex = Object.keys(MT.man);
                 const stp = (f, l, d, max) => `<div class="rounded-xl bg-slate-800/60 p-2"><div class="text-xs text-slate-300 mb-1">${l}</div><div class="flex items-center gap-2"><button data-mt="mstep" data-f="${f}" data-d="-${d}" class="w-12 h-12 rounded-xl bg-slate-700 text-lg font-bold">−</button><input data-mf="${f}" inputmode="numeric" value="${esc(m[f])}" placeholder="—" class="w-20 h-12 rounded-xl bg-slate-950 border border-slate-600 text-center text-lg text-white"><button data-mt="mstep" data-f="${f}" data-d="${d}" data-max="${max}" class="w-12 h-12 rounded-xl bg-slate-700 text-lg font-bold">+</button></div></div>`;
                 body = `<input data-mf="name" value="${esc(m.name)}" placeholder="Nom (ex. inconnu table 2)" class="w-full h-12 rounded-xl bg-slate-950 border border-slate-600 px-3 text-base text-white mb-3">
@@ -8439,7 +8450,7 @@
         // --- actions (délégation : aucun pseudo dans le code des boutons, donc pas de souci d'apostrophes) ---
         document.addEventListener('click', e => {
             const b = e.target.closest('[data-mt]'); if (!b) return; const a = b.dataset.mt, k = +b.dataset.k;
-            const pushed = ['btn', 'next', 'fmt', 'st', 'all', 'step', 'sit', 'fload'].includes(a) && mtPush();
+            const pushed = ['btn', 'next', 'fmt', 'st', 'all', 'ratio', 'step', 'sit', 'fload'].includes(a) && mtPush();
             if (a === 'sel') { const kk = +b.dataset.k; if (e.target.closest('input')) { if (mtSel !== kk) { mtSel = kk; mtSeatsOnly(); } return; }
                 mtSel = kk < 0 ? null : b.dataset.tog && mtSel === kk ? null : kk; mtSeatsOnly(); return; }
             if (a === 'back') { const x = mtHist.pop(); if (x) { mtApply(x); mtNoteEd = false; mtSave(); renderMt(); } return; }
@@ -8465,6 +8476,7 @@
             else if (a === 'next') { MT.btn = (MT.btn + 1) % mtN(); }
             else if (a === 'fmt') { MT.fmt = b.dataset.v === 'HU' ? 'HU' : '3'; MT.btn = Math.min(MT.btn, mtN() - 1); if (mtSel != null && mtSel >= mtN()) mtSel = null; }
             else if (a === 'st') { MT.st[k] = mtQ(mtQ(MT.st[k]) + +b.dataset.d); mtSave(); mtSoon(); return; }
+            else if (a === 'ratio') { const E = Math.min(mtQ(MT.st[0]), mtQ(MT.st[1])), v = b.dataset.v; MT.st[0] = v === 'petit' ? 2 * E : E; MT.st[1] = v === 'gros' ? 2 * E : E; mtSel = null; }
             else if (a === 'all') { const sel = mtSelK(); if (sel != null) MT.st[sel] = +b.dataset.v; else for (let i = 0; i < 3; i++) MT.st[i] = +b.dataset.v; }
             else if (a === 'step') { const L = mtLast; if (!L || !L.s || !L.s.path) return; const x = mtPickStep(L.R.S, L.s, +b.dataset.r, b.dataset.key); if (!x || x === L.s) { if (pushed) mtHist.pop(); return; } MT.sit = x.id; mtCell = null; mtNoteEd = false; }
             else if (a === 'sit') { const s = mtLast && mtLast.R.S[+b.dataset.i]; if (s) MT.sit = s.id; mtCell = null; }
@@ -8472,7 +8484,7 @@
             else if (a === 'pick') { mtOpenPick(k); return; }
             else if (a === 'pclose') { mtClosePick(); return; }
             else if (a === 'ptab') { if (mtPk) { mtPk.tab = b.dataset.v; mtPk.focus = b.dataset.v === 'pl'; mtPickRender(); } return; }
-            else if (a === 'set') { if (mtPk) mtSet(mtPk.k, b.dataset.tg); return; }
+            else if (a === 'set') { if (mtPk) { MT.rty = MT.rty || {}; MT.rty[mtPk.k] = b.dataset.ty || null; mtSet(mtPk.k, b.dataset.tg); } return; }
             else if (a === 'fav') { const t = b.dataset.tg; MT.fav = MT.fav.includes(t) ? MT.fav.filter(x => x !== t) : [t, ...MT.fav].slice(0, 12); mtSave(); mtPickRender(); return; }
             else if (a === 'mstep') { const m = mtPk.m, f = b.dataset.f, max = +(b.dataset.max || 999), cur = m[f] === '' || m[f] == null ? (f === 'n' ? 20 : 30) : +m[f]; m[f] = Math.max(f === 'n' ? 1 : 0, Math.min(max, cur + +b.dataset.d)); mtPickRender(); return; }
             else if (a === 'msave') { const m = mtPk.m, name = (m.name || '').trim() || 'Inconnu ' + (Object.keys(MT.man).length + 1), cl = v => v === '' || v == null || !isFinite(+v) ? null : Math.max(0, Math.min(100, +v));
@@ -16551,14 +16563,15 @@ try {
   window.huType = huType;
   { const _t = tagsOf; tagsOf = function (o, avg) { const t = _t.apply(this, arguments);
       try { if (t && t[0] === 'Reg') { const y = huType(o); if (y) return [...t, 'Lock HU : ' + y]; } } catch (e) { } return t; }; }
-  function seatInfo(hero, v) { const s = nlSeat(hero, v); if (s !== false) return { kind: 'rec', who: typeof s === 'string' ? s : '' };
+  function seatInfo(hero, v, ty) { const s = nlSeat(hero, v); if (s !== false) return { kind: 'rec', who: typeof s === 'string' ? s : '' };
+    if (v === 'a:Reg') return { kind: 'reg', who: 'profil', typ: ty === 'limpeur' || ty === 'shoveur' ? ty : null, tag: 'Reg' };
     if (!v || !v.startsWith('p:')) return { kind: 'theo' }; const n = v.slice(2); try { const r = plNames(hero), o = r.P[n]; if (!o) return { kind: 'theo' };
       return { kind: 'reg', who: n, typ: huType(o), tag: (r.tg[n] || [])[0] || '' }; } catch (e) { return { kind: 'theo' }; } }
   const ratioCat = r => r <= .5 ? 'court' : r < 2 ? 'egal' : 'gros';
   const RAT = { court: 'adversaire court (≤ moitié de ton tapis)', egal: 'tapis proches', gros: 'adversaire gros (≥ double de ton tapis)' };
   // ---- HU / BvB ----
-  { const _ps = pfSits; pfSits = function (hero, me, st, seat, bvb) { const L = _ps.apply(this, arguments);
-      try { if (window.NL_OFF) return L; const opp = me === 'SB' ? 'BB' : 'SB', S = seatInfo(hero, (seat && seat[opp]) || 'f'), E = Math.min(st.SB, st.BB), R = st[opp] / Math.max(.1, st[me]), rc = ratioCat(R);
+  function nl2HU(L, hero, me, st, seat, bvb) {
+      try { if (window.NL_OFF) return L; const opp = me === 'SB' ? 'BB' : 'SB', S = seatInfo(hero, (seat && seat[opp]) || 'f', seat && seat._ty && seat._ty[opp]), E = Math.min(st.SB, st.BB), R = st[opp] / Math.max(.1, st[me]), rc = ratioCat(R);
         const by = {}; L.forEach(it => by[it.id.slice(3)] = it);
         const use = (k, f) => { const it = by[k]; if (!it || !it.pf || it.pf.nl) return; try { f(it.pf); } catch (e) { console.error('nl2', k, e); } };
         if (!bvb && me === 'BB') {
@@ -16575,9 +16588,10 @@ try {
             if (k === 'bvS' && E < 12) { const t = nlFrq(NLT.bS, E); if (t) nlTgt(p, t.T, { src: 'BvB, SB du field', at: qTxt(t.q, E), who: S.who, fia: 'fiable' }); } })); }
         if (bvb && me === 'SB') use('bO', p => { const D = S.kind === 'reg' ? NLT.bO.reg : S.kind === 'rec' ? NLT.bO.rec : null; if (!D) return; const r = nlFrq(D, E); if (r) nlTgt(p, r.T, { src: S.kind === 'reg' ? `BvB, BB reg (${S.who})` : 'BvB, BB récréative', at: qTxt(r.q, E), who: S.who, fia: S.kind === 'reg' ? 'indicatif (15 BB seulement)' : 'fiable' }); });
       } catch (e) { console.error('nl2hu', e); }
-      return L; }; }
+      return L; }
+  { const _ps = pfSits; pfSits = function (hero, me, st, seat, bvb) { return nl2HU(_ps.apply(this, arguments), hero, me, st, seat, bvb); }; }
   // ---- 3 joueurs ----
-  { const _p3 = pf3Sits; pf3Sits = function (hero, me, st, seat) { const L = _p3.apply(this, arguments);
+  function nl2T3(L, hero, me, st, seat) {
       try { if (window.NL_OFF) return L; const tg = { BTN: seat.BTN || 'f', SB: seat.SB || 'f', BB: seat.BB || 'f' }, oth = ['BTN', 'SB', 'BB'].filter(p => p !== me), I = {}; oth.forEach(p => I[p] = seatInfo(hero, tg[p]));
         if (oth.some(p => I[p].kind !== 'rec')) return L; const who = oth.map(p => I[p].who).filter(Boolean).join(', ');
         const E = me === 'BTN' ? Math.min(st.BTN, Math.max(st.SB, st.BB)) : Math.min(st[me], Math.max(...oth.map(p => st[p])));
@@ -16587,11 +16601,145 @@ try {
           if (!f) return; const o = { id: it.id, lab: it.lab, lz: it.lz };
           Object.defineProperty(o, 'pf', { enumerable: true, get() { const p = it.pf; try { if (p && !p.nl) f(p); } catch (e) { console.error('nl2_3', e); } return p; } }); L[j] = o; });
       } catch (e) { console.error('nl2_3w', e); }
-      return L; }; }
+      return L; }
+  { const _p3 = pf3Sits; pf3Sits = function (hero, me, st, seat) { return nl2T3(_p3.apply(this, arguments), hero, me, st, seat); }; }
   { const _su = pfSummary; pfSummary = function (p) { let h = _su.apply(this, arguments);
       try { if (p && p.nl && p.nl.v2) h = `<div class="rounded-lg bg-sky-500/10 border border-sky-500/40 text-sky-100 text-xs p-2 mb-2">🎯 <b>Node lock RocketSolver</b> · ${esc(p.nl.src || '')} · ${esc(p.nl.at || '')}${p.nl.who ? ` · adversaire : ${esc(p.nl.who)}` : ''}. ${p.nl.tgt ? 'Fréquences du solve ; l’app choisit les mains selon ses EV.' : 'Ranges du solve' + (p.nl.rest ? ' (les mains hors lock : choix de l’app).' : '.')} <span class="${/indicatif/.test(p.nl.fia || '') ? 'text-amber-300' : 'text-emerald-300'}">Fiabilité : ${esc(p.nl.fia || 'fiable')}</span></div>` + h; } catch (e) { }
       return h; }; }
 
+
+  // ===================== 149. LES LOCKS PARTOUT : jeux (Arcade), entraînement, Mes leaks, Mes priorités =====================
+  // pfSitC (moteur commun des jeux et du jugement de tes mains) passe par les mêmes locks que le Mode table.
+  // Sans info de tapis (jeux), les stacks sont égaux ; pour tes mains HU, le ratio réel de la main est utilisé.
+  // Jugement : face à une grille lockée, une action est juste si le solve la joue au moins 25 % du temps avec cette main
+  // (ou si c'est l'action retenue) ; sinon l'erreur coûte l'écart d'EV du modèle, au moins 0,1 BB.
+  let _nlR = null; const _nlC = new Map();
+  const nlClone = r => Object.assign(Object.create(Object.getPrototypeOf(r)), r, { share: { ...r.share } });
+  { const _c = pfSitC; pfSitC = function (sit, S, tg, hero, fmt) { const r = _c.apply(this, arguments);
+      try { if (!r || window.NL_OFF || r.nl) return r; const P = PF_SIT[sit]; if (!P) return r; const me = P.me, t3 = P.fmt === '3M';
+        const R = !t3 && fmt !== 'BvB' && _nlR != null ? _nlR : 1, k = [sit, S, typeof tg === 'string' ? tg : JSON.stringify(tg), fmt, hero, ratioCat(R), allParsedHands.length].join('|');
+        if (_nlC.has(k)) return _nlC.get(k) || r; if (_nlC.size > 3000) _nlC.clear();
+        const c = nlClone(r); let L;
+        if (t3) { const T = typeof tg === 'string' ? { BTN: tg, SB: tg, BB: tg } : { BTN: 'f', SB: 'f', BB: 'f', ...tg }; L = nl2T3([{ id: 'pf:t' + sit, lab: '', lz: 1, pf: c }], hero, me, { BTN: S, SB: S, BB: S }, T); }
+        else { const opp = me === 'SB' ? 'BB' : 'SB', st = { SB: S, BB: S }; st[opp] = S * R; if (st[opp] < S) { st[me] = S / R; st[opp] = S; } L = nl2HU([{ id: 'pf:' + (fmt === 'BvB' ? 'b' : 'h') + sit, lab: '', pf: c }], hero, me, st, { [opp]: tg }, fmt === 'BvB'); }
+        const o = L[0] && L[0].pf; const out = o && o.nl ? o : null; if (out) out.hsrc = (out.hsrc || '') + ' · node lock RocketSolver';
+        _nlC.set(k, out); return out || r; } catch (e) { console.error('nlC', e); return r; } }; }
+  // tes mains HU : ratio réel des tapis de la main
+  { const _s = pfSpotOf; pfSpotOf = function (h, hero) { const o = _nlR; try { if (h && h.players && h.players.length === 2 && h.stacks) { const v = h.players.find(p => p !== hero); if (v && h.stacks[hero] > 0) _nlR = h.stacks[v] / h.stacks[hero]; } } catch (e) { }
+      try { return _s.apply(this, arguments); } finally { _nlR = o; } }; }
+  // tes mains 3-way (stacks réels) : blindes face au BTN du field = ranges lockées ; BTN qui ouvre = grille lockée à stacks égaux
+  { const _h = pf3Hand; pf3Hand = function (sit, S, hero, st, ci, tgs, ov) { const r = _h.apply(this, arguments);
+      try { if (!r || window.NL_OFF || r.nl) return r; const P = PF_SIT[sit], me = P && P.me; if (!me) return r; const T = tgs || { BTN: 'f', SB: 'f', BB: 'f' };
+        if (me === 'BTN') { if (sit !== 'T3O') return r; const G = pfSitC(sit, S, T, hero, '3M'); if (!G || !G.nl || !(G.best[ci] >= 0) || !(r.best[ci] >= 0)) return r;
+          const best = Int8Array.from(r.best), gap = Float64Array.from(r.gap); best[ci] = r.A.indexOf(G.A[G.best[ci]]); gap[ci] = G.gap[ci]; if (best[ci] < 0) return r;
+          return Object.assign(r, { best, gap, nl: { ...G.nl, mix: null, one: 1 }, hsrc: (r.hsrc || '') + ' · node lock RocketSolver' }); }
+        const L = nl2T3([{ id: 'pf:t' + sit, lab: '', lz: 1, pf: r }], hero, me, st || { BTN: S, SB: S, BB: S }, T); const o = L[0] && L[0].pf;
+        if (o && o.nl) o.hsrc = (o.hsrc || '') + ' · node lock RocketSolver'; return o || r; } catch (e) { console.error('nl3h', e); return r; } }; }
+  // jugement d'une main face à une grille lockée
+  { const _j = pfJudgeCi; pfJudgeCi = function (F, ci, act) { const R = _j.apply(this, arguments);
+      try { if (!R || !F || !F.nl) return R; const A = F.A, b = F.best[ci]; if (b < 0) return R; const best = A[b], fin = v => isFinite(v) ? v : 0, m = F.nl.mix;
+        let sh = null; if (m) { let z = 0; A.forEach(a => z += m[a] ? m[a][ci] : 0); if (z >= .5) sh = a => (m[a] ? m[a][ci] : 0) / z; }
+        let a2 = null; if (!sh && F.gap[ci] < .05) { let v2 = -Infinity; A.forEach(a => { if (a !== best && F.sc[a] && F.sc[a][ci] > v2) { v2 = F.sc[a][ci]; a2 = a; } }); }
+        const ok = a => a === best || (sh ? sh(a) >= .25 : a === a2);
+        A.forEach(a => { R.okF[a] = ok(a); R.lF[a] = ok(a) ? 0 : Math.max(.1, fin(F.sc[best][ci] - F.sc[a][ci])); }); R.best = best; R.nlk = 1;
+        if (act) { R.okFA = R.okF[act]; R.lossF = R.lF[act]; } } catch (e) { console.error('nlJ', e); }
+      return R; }; }
+  try { if (typeof _pfJ !== 'undefined') _pfJ.clear(); } catch (e) { }
+
+  // ===================== 150. TON LEAK SUR LE SPOT (Mode table) =====================
+  // Sous la meilleure réponse lockée : tes fréquences réelles sur ce même spot (mains 2026 · 5 €, profondeur ± 1,5 BB, même type d'adversaire, même ratio en HU).
+  { const _mc = mtCompute; mtCompute = function (hero) { const R = _mc.apply(this, arguments);
+      try { (R.S || []).forEach(x => { if (x.pf) x.pf._ctx = { id: x.id, me: R.me, st: R.st, seat: R.seat }; }); } catch (e) { } return R; }; }
+  let _hlx = null, _hlBusy = false;
+  function hlBuild(hero) { const key = hero + '|' + allParsedHands.length; if (_hlx && _hlx.key === key) return _hlx;
+    const P = buildProfiles(), N = p => (P[p] && P[p].n) || 0, L = [];
+    for (const h of allParsedHands) { try {
+      if (!h.hole || h.hole[0] !== hero || +h.buyin !== 5 || String(h.date || '').slice(0, 4) !== '2026') continue; const q = pfSeqFor(h, hero); if (!q || !q.rec) continue;
+      const me = hero === q.sb ? 'SB' : hero === q.bn ? 'BB' : 'BTN', w3 = q.fmt === '3W';
+      for (const d of q.rec) { if (d.p !== hero) continue; const sit = PF_SITOF[me] && PF_SITOF[me][d.node]; if (!sit) continue;
+        const E = w3 ? Math.min(h.stacks[hero], Math.max(...h.players.filter(p => p !== hero).map(p => h.stacks[p]))) / q.bb : q.E;
+        let ok = null, rc = null; if (!w3) { const v = me === 'SB' ? q.bn : q.sb; ok = N(v) >= 60 ? 'reg' : 'rec'; if (q.fmt === 'HU') { const r = h.stacks[v] / h.stacks[hero]; rc = r <= .5 ? 'court' : r < 2 ? 'egal' : 'gros'; } }
+        L.push({ f: q.fmt, sit, me, E, a: d.a, ok, rc, t: h.ts || h.date || '', h }); } } catch (e) { } }
+    L.sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0); return (_hlx = { key, L }); }
+  function hlLine(p) { const c = p._ctx; if (!c || !c.id) return ''; const hero = playerSelect.value;
+    if (!_hlx || _hlx.key !== hero + '|' + allParsedHands.length) { if (!_hlBusy) { _hlBusy = true; setTimeout(() => { try { hlBuild(hero); } catch (e) { console.error('hl', e); } _hlBusy = false; try { if (typeof _mtRg !== 'undefined' && _mtRg) delete _mtRg.h.sum; renderMt(); } catch (e) { } }, 30); }
+      return '<div class="text-xs text-slate-400 mt-1">🙋 Calcul de tes fréquences sur ce spot…</div>'; }
+    const t = c.id[3], f = t === 'h' ? 'HU' : t === 'b' ? 'BvB' : '3W', sit = c.id.slice(4), st = c.st, me = c.me;
+    const E = f === '3W' ? Math.min(st[me], Math.max(...['BTN', 'SB', 'BB'].filter(x => x !== me).map(x => st[x]))) : Math.min(st.SB, st.BB);
+    let ok = null, rc = null; if (f !== '3W') { const opp = me === 'SB' ? 'BB' : 'SB', S = seatInfo(hero, (c.seat && c.seat[opp]) || 'f'); ok = S.kind === 'theo' ? null : S.kind; if (f === 'HU') rc = ratioCat(st[opp] / Math.max(.1, st[me])); }
+    const A = p.A, map = a => A.includes(a) ? a : a === 'raise' && A.includes('shove') ? 'shove' : a === 'limp' && A.includes('call') ? 'call' : a === 'call' && A.includes('limp') ? 'limp' : null;
+    let w = 1.5, M = []; for (; w <= 2.5; w += 1) { M = _hlx.L.filter(x => x.f === f && x.sit === sit && x.me === me && Math.abs(x.E - E) <= w && (!ok || x.ok === ok) && (!rc || x.rc === rc)); if (M.length >= 30) break; }
+    const C = {}; let n = 0; M.forEach(x => { const a = map(x.a); if (a) { C[a] = (C[a] || 0) + 1; n++; } });
+    const who = ok === 'reg' ? 'vs regs' : ok === 'rec' ? 'vs récréatifs' : '', rt = rc ? ' · stack ' + ({ court: 'petit', egal: 'égal', gros: 'gros' })[rc] : '', ww = Math.min(w, 2.5), rg = `${fr1(Math.max(1, E - ww))}–${fr1(E + ww)} BB`;
+    if (n < 30) return `<div class="text-xs text-slate-500 mt-1">🙋 Toi ici : pas assez de mains (${n}) en 2026 · 5 € (${rg}${who ? ', ' + who : ''}${rt}).</div>`;
+    const L = a => pfLab(p.k, a, p.fmt), my = a => 100 * (C[a] || 0) / n, lk = a => +(p.share[a] || 0);
+    let g = null; A.forEach(a => { const d = my(a) - lk(a); if (!g || Math.abs(d) > Math.abs(g.d)) g = { a, d }; });
+    const big = g && Math.abs(g.d) >= 10;
+    return `<div class="mt-2 rounded-xl px-3 py-2 text-sm ${big ? 'bg-rose-500/10 border border-rose-500/40' : 'bg-emerald-500/10 border border-emerald-500/30'}"><b>🙋 Toi ici</b> <span class="text-slate-400 text-xs">(2026 · 5 €, ${rg}${who ? ', ' + who : ''}${rt}, ${n} mains)</span> : ${A.filter(a => C[a] || lk(a) >= .5).map(a => `${esc(L(a))} <b>${Math.round(my(a))} %</b>`).join(' · ')}
+      <div class="text-xs mt-0.5 ${big ? 'text-rose-200' : 'text-emerald-200'}">${big ? `⚠ Écart principal : ${esc(L(g.a))} ${g.d > 0 ? '+' : ''}${Math.round(g.d)} pts par rapport au lock (${Math.round(lk(g.a))} %)` : '✓ Tu es à moins de 10 pts du lock sur chaque action.'}</div></div>`; }
+  const fr1 = v => (Math.round(v * 2) / 2).toString().replace('.', ',');
+  { const _s = pfSummary; pfSummary = function (p) { const h = _s.apply(this, arguments); try { if (p && p.nl && p._ctx && typeof MT !== 'undefined') return h + hlLine(p); } catch (e) { console.error('hlLine', e); } return h; }; }
+
+  // ===================== 151. UN SEUL BANDEAU DE LEAK · SUIVI DE TES ÉCARTS AU LOCK · JEU « CORRIGE TON LEAK » =====================
+  const hlMap = (A, a) => A.includes(a) ? a : a === 'raise' && A.includes('shove') ? 'shove' : a === 'limp' && A.includes('call') ? 'call' : a === 'call' && A.includes('limp') ? 'limp' : null;
+  // 1. Mode table : quand le spot a un lock, le bandeau du haut parle du lock (plus de ta charte)
+  { const _g = mtGridHtml; mtGridHtml = function (s) { let r = _g.apply(this, arguments);
+      try { const p = s && s.pf; if (!p || !p.nl || !p._ctx) return r;
+        r = r.replace(/^<div class="mb-2 rounded-xl bg-rose-950\/50[^>]*>⚠ <b>Ton leak ici<\/b>[\s\S]*?<\/div>/, '');
+        const x = hlStat(p); if (!x || x.n < 30) return r; const L = a => pfLab(p.k, a, p.fmt);
+        return (x.big ? `<div class="mb-2 rounded-xl bg-rose-950/50 border border-rose-500/40 px-3 py-2 text-xs text-rose-100">⚠ <b>Ton leak ici</b> (vs node lock, ${x.n} mains) : ${esc(L(x.g.a))} <b>${Math.round(x.my(x.g.a))} %</b> au lieu de ${Math.round(x.lk(x.g.a))} % (${x.g.d > 0 ? 'trop' : 'pas assez'})</div>`
+          : `<div class="mb-2 rounded-xl bg-emerald-950/40 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-100">✓ <b>Pas de leak ici</b> : tu es à moins de 10 pts du node lock (${x.n} mains)</div>`) + r; } catch (e) { console.error('hlBan', e); return r; } }; }
+  // statistiques « toi vs lock » d'un spot affiché (null si index pas prêt)
+  function hlStat(p) { const c = p._ctx, hero = playerSelect.value; if (!c || !_hlx || _hlx.key !== hero + '|' + allParsedHands.length) return null;
+    const t = c.id[3], f = t === 'h' ? 'HU' : t === 'b' ? 'BvB' : '3W', sit = c.id.slice(4), st = c.st, me = c.me;
+    const E = f === '3W' ? Math.min(st[me], Math.max(...['BTN', 'SB', 'BB'].filter(x => x !== me).map(x => st[x]))) : Math.min(st.SB, st.BB);
+    let ok = null, rc = null; if (f !== '3W') { const opp = me === 'SB' ? 'BB' : 'SB', S = seatInfo(hero, (c.seat && c.seat[opp]) || 'f'); ok = S.kind === 'theo' ? null : S.kind; if (f === 'HU') rc = ratioCat(st[opp] / Math.max(.1, st[me])); }
+    let w = 1.5, M = []; for (; w <= 2.5; w += 1) { M = _hlx.L.filter(x => x.f === f && x.sit === sit && x.me === me && Math.abs(x.E - E) <= w && (!ok || x.ok === ok) && (!rc || x.rc === rc)); if (M.length >= 30) break; }
+    const A = p.A, C = {}; let n = 0; M.forEach(x => { const a = hlMap(A, x.a); if (a) { C[a] = (C[a] || 0) + 1; n++; } });
+    const my = a => n ? 100 * (C[a] || 0) / n : 0, lk = a => +(p.share[a] || 0); let g = null; A.forEach(a => { const d = my(a) - lk(a); if (!g || Math.abs(d) > Math.abs(g.d)) g = { a, d }; });
+    return { n, C, my, lk, g, big: !!g && Math.abs(g.d) >= 10, ok, rc, E, w: Math.min(w, 2.5) }; }
+
+  // 2. Suivi : tes 5 plus gros écarts au lock (volume × écart), et leur évolution par tranches de 100 décisions
+  const HL_BH = [[6.5, 5], [9.5, 8], [13.5, 11], [17.5, 15]], HL_B3 = [[8.5, 7], [11, 10], [13.5, 12], [17.5, 15]], HL_RR = { court: .4, egal: 1, gros: 2.5 };
+  const hlBand = (f, E) => { const B = f === '3W' ? HL_B3 : HL_BH; for (const [hi, s] of B) if (E <= hi) return s; return null; };
+  let _hlTop = null;
+  function hlLockOf(b, hero) { const o = _nlR; try { _nlR = b.rc ? HL_RR[b.rc] : null; return pfSitC(b.sit, b.S, b.f === '3W' ? 'f' : b.ok === 'reg' ? 'a:Reg' : 'f', hero, b.f === '3W' ? '3M' : b.f); } finally { _nlR = o; } }
+  function hlTop(hero) { if (!_hlx || _hlx.key !== hero + '|' + allParsedHands.length) return null; if (_hlTop && _hlTop.key === _hlx.key) return _hlTop.v;
+    const G = new Map(); _hlx.L.forEach(x => { const S = hlBand(x.f, x.E); if (S == null) return; const k = [x.f, x.sit, x.me, x.ok || '', x.rc || '', S].join('|'); let b = G.get(k); if (!b) G.set(k, b = { k, f: x.f, sit: x.sit, me: x.me, ok: x.ok, rc: x.rc, S, L: [] }); b.L.push(x); });
+    const v = []; for (const b of G.values()) { if (b.L.length < 100) continue; let F = null; try { F = hlLockOf(b, hero); } catch (e) { } if (!F || !F.nl) continue;
+      const A = F.A, C = {}; let n = 0; b.L.forEach(x => { const a = hlMap(A, x.a); if (a) { C[a] = (C[a] || 0) + 1; n++; } }); if (n < 100) continue;
+      let g = null; A.forEach(a => { const d = 100 * (C[a] || 0) / n - +(F.share[a] || 0); if (!g || Math.abs(d) > Math.abs(g.d)) g = { a, d }; }); if (!g || Math.abs(g.d) < 10) continue;
+      const blk = []; for (let i = 0; i < b.L.length; i += 100) { const sl = b.L.slice(i, i + 100); if (sl.length < 50 && blk.length) { const last = blk[blk.length - 1]; last.L.push(...sl); last.t1 = sl[sl.length - 1].t; } else blk.push({ L: sl.slice(), t0: sl[0].t, t1: sl[sl.length - 1].t }); }
+      blk.forEach(z => { let m = 0, c = 0; z.L.forEach(x => { const a = hlMap(A, x.a); if (a) { m++; if (a === g.a) c++; } }); z.p = m ? 100 * c / m : 0; delete z.L; });
+      v.push({ ...b, n, F, A, g, lock: +(F.share[g.a] || 0), blk, score: Math.abs(g.d) * n, L: b.L }); }
+    v.sort((a, b) => b.score - a.score); _hlTop = { key: _hlx.key, v: v.slice(0, 5) }; return _hlTop.v; }
+  const HL_SIT = { O: 'premier à parler', vS: 'face à son tapis', vL: 'face à son limp', vR: 'face à son min-raise', LI: 'après ton limp, face à son iso', LS: 'après ton limp, face à son tapis', T3O: 'au BTN, premier à parler', T3SvS: 'SB face au tapis du BTN', T3SvR: 'SB face au min-raise du BTN', T3SvL: 'SB face au limp du BTN', T3XvS: 'BB face au tapis du BTN', T3XvR: 'BB face au min-raise du BTN', T3XvL: 'BB face au limp du BTN' };
+  const hlName = b => `${b.f === '3W' ? '3-way' : b.f === 'BvB' ? 'BvB' : 'HU'} · toi ${b.me} ${HL_SIT[b.sit] || b.sit} · ${b.S} BB${b.ok ? ' · vs ' + (b.ok === 'reg' ? 'regs' : 'récréatifs') : ''}${b.rc && b.rc !== 'egal' ? ' · vilain ' + (b.rc === 'gros' ? 'gros' : 'petit') : ''}`;
+  function hlSpark(b) { const W = 150, H = 34, P = b.blk.map(z => z.p), mx = Math.max(100, ...P), y = v => H - 3 - (H - 6) * v / mx, xs = i => P.length < 2 ? W / 2 : 4 + (W - 8) * i / (P.length - 1);
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="shrink-0"><line x1="0" x2="${W}" y1="${y(b.lock)}" y2="${y(b.lock)}" stroke="#34d399" stroke-dasharray="3 3" stroke-width="1.5"/><polyline fill="none" stroke="#fb7185" stroke-width="2" points="${P.map((v, i) => xs(i) + ',' + y(v)).join(' ')}"/>${P.map((v, i) => `<circle cx="${xs(i)}" cy="${y(v)}" r="2.2" fill="#fb7185"/>`).join('')}</svg>`; }
+  function hlProgHtml() { const hero = playerSelect.value; let v = null;
+    if (!_hlx || _hlx.key !== hero + '|' + allParsedHands.length) { if (!_hlBusy) { _hlBusy = true; setTimeout(() => { try { hlBuild(hero); } catch (e) { } _hlBusy = false; try { prioRefresh(); } catch (e) { } }, 50); } return '<div id="hlProg" class="text-xs text-slate-400">📈 Calcul de tes écarts au node lock…</div>'; }
+    try { v = hlTop(hero); } catch (e) { console.error('hlTop', e); } if (!v || !v.length) return '<div id="hlProg" class="text-xs text-emerald-300">📈 Aucun écart de plus de 10 pts au node lock sur tes spots fréquents.</div>';
+    const row = b => { const a = b.blk[0].p, z = b.blk[b.blk.length - 1].p, d0 = Math.abs(a - b.lock), d1 = Math.abs(z - b.lock), tr = b.blk.length < 2 ? '' : d1 < d0 - 5 ? '<span class="text-emerald-300 font-bold">en progrès</span>' : d1 > d0 + 5 ? '<span class="text-rose-300 font-bold">s\'aggrave</span>' : '<span class="text-slate-300">stable</span>';
+      const L = pfLab(b.sit, b.g.a, b.f === '3W' ? '3M' : b.f), dt = s => { const q = /(\d{4})\D(\d{2})\D(\d{2})/.exec(String(s)); return q ? q[3] + '/' + q[2] : ''; };
+      return `<div class="rounded-xl bg-slate-950/60 border border-white/5 px-3 py-2"><div class="text-sm font-bold text-white">${esc(hlName(b))}</div><div class="flex flex-wrap items-center gap-3 mt-1">${hlSpark(b)}<div class="text-xs text-slate-300 flex-1 min-w-[180px]">${esc(L)} : <b class="text-rose-300">${Math.round(a)} %</b> → <b class="text-rose-300">${Math.round(z)} %</b> <span class="text-slate-400">(${dt(b.blk[0].t0)} → ${dt(b.blk[b.blk.length - 1].t1)})</span> · lock <b class="text-emerald-300">${Math.round(b.lock)} %</b> · ${tr}<div class="text-[11px] text-slate-500">${b.n} décisions · tranches de 100</div></div></div></div>`; };
+    return `<div id="hlProg" class="space-y-1.5 pt-2 border-t border-white/10"><div class="flex flex-wrap items-center gap-2"><div class="font-black text-white flex-1">📈 Tes écarts au node lock <span class="text-xs font-normal text-slate-400">(mains 2026 · 5 €, rouge = toi, pointillé vert = lock)</span></div><button onclick="simOpen('lck')" class="min-h-[44px] px-4 rounded-xl bg-rose-600 text-white font-black text-sm">🎯 Corrige ton leak</button></div>${v.map(row).join('')}</div>`; }
+  { const _p = prioHtml; prioHtml = function (compact) { const h = _p.apply(this, arguments); if (compact || !h) return h; let x = ''; try { x = hlProgHtml(); } catch (e) { console.error('hlProg', e); } return h.replace(/<\/div>\s*$/, x + '</div>'); }; }
+  { const _ta = triggerAnalysis; triggerAnalysis = function () { _hlTop = null; return _ta.apply(this, arguments); }; }
+
+  // 3. Jeu « Corrige ton leak » : tes vraies mains sur tes spots rouges, la bonne réponse = le node lock
+  Object.assign(A2, { lck: { t: '🎯 Corrige ton leak', d: 'Uniquement <b>tes vraies mains</b> sur tes 5 plus gros écarts au <b>node lock</b> (bonne profondeur, bon profil, bon ratio de tapis) : retrouve l\'action du lock.', n: 12, sec: 15 } });
+  SIM_TITLE.lck = A2.lck.t;
+  A2G.lck = function () { const hero = playerSelect.value; if (!_hlx || _hlx.key !== hero + '|' + allParsedHands.length) hlBuild(hero); const v = hlTop(hero) || [];
+    if (!v.length) return { p: 'Aucun écart de plus de 10 pts au node lock : rien à corriger pour l\'instant.', type: 'choice', o: [['ok', 'OK']], ok: () => true, sol: 'Continue comme ça.' };
+    let tot = 0; v.forEach(b => tot += b.score); let r = Math.random() * tot, b = v[0]; for (const x of v) { r -= x.score; if (r <= 0) { b = x; break; } }
+    const F = b.F, A = F.A, cand = b.L.filter(x => x.h && x.h.hole && x.h.hole[1]), lab = a => pfLab(b.sit, a, b.f === '3W' ? '3M' : b.f), ci0 = x => cidx(cell(x.h.hole[1]));
+    const wrong = cand.filter(x => { const ci = ci0(x); return F.best[ci] >= 0 && hlMap(A, x.a) !== A[F.best[ci]]; }), pool = wrong.length && Math.random() < .75 ? wrong : cand; const x = a2r(pool), ci = ci0(x);
+    const J = pfJudgeCi(F, ci, null) || { okF: {} }, best = A[F.best[ci]], my = hlMap(A, x.a), okA = A.filter(a => J.okF[a]);
+    return { p: `<div class="text-sm text-slate-400">${esc(hlName(b))}</div><div class="text-xs text-slate-500">ta vraie main du ${(q => q ? q[3] + '/' + q[2] + '/' + q[1] : '')(/(\d{4})\D(\d{2})\D(\d{2})/.exec(String(x.t)))} · ${String(Math.round(2 * x.E) / 2).replace('.', ',')} BB effectifs</div><div class="mt-2">${a2Cards(x.h.hole[1])}</div>`,
+      type: 'choice', o: A.map(a => [a, lab(a).charAt(0).toUpperCase() + lab(a).slice(1)]), ok: a => !!J.okF[a], h: x.h,
+      sol: `Node lock : <b>${okA.map(lab).join(' ou ')}</b>. Ce jour-là tu as joué <b>${my ? lab(my) : x.a}</b>${my && J.okF[my] ? ' ✓' : ' ✗'}. <span class="text-slate-400">Sur ce spot, tu ${lab(b.g.a)} ${Math.round(b.blk[b.blk.length - 1].p)} % (lock ${Math.round(b.lock)} %).</span>` }; };
+  { const _us = uxScreens; uxScreens = function () { const L = _us.apply(this, arguments); L.push({ k: 'a2:lck', lab: A2.lck.t, grp: '🎓 Travailler · Arcade', go: () => simOpen('lck') }); return L; }; }
 } catch (e) { console.error('fieldBtn', e); }
 
 // ===================== 146. TAG FISH : le limp du BTN à 3 joueurs =====================
