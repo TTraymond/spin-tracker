@@ -16517,6 +16517,11 @@ try {
           reg: { 5: { shove: 80.4, raise: .1, limp: 6.2, fold: 13.3 }, 8: { shove: 76.7, raise: 0, limp: 17.1, fold: 6.2 }, 11: { shove: 68.1, raise: 1.5, limp: 28.6, fold: 1.8 } } },
     // toi BB face au SB du field à 15 BB (HU)
     hB15: { hvL: { shove: 20.7, raise: 19.9, check: 59.4 }, hvR: { shove: 26.2, call: 49.7, fold: 24.1 }, hvS: { call: 26.2, fold: 73.8 } },
+    // toi BB face au SB récréatif (HU), solves « par ratio » (fréquences lockées, mains réparties par le solver) : face à son limp et à son min-raise
+    hBr: (() => { const X11 = { hvL: { shove: 25, raise: 17.2, check: 57.8 }, hvR: { shove: 31.6, call: 41.3, fold: 27.1 } }, X15 = { hvL: { shove: 20.7, raise: 19.9, check: 59.4 }, hvR: { shove: 26.2, call: 49.7, fold: 24.1 } };
+      return { court: { 5: { hvL: { shove: 55.9, check: 44.1 }, hvR: { shove: 49.1, call: 30.6, fold: 20.2 } }, 8: { hvL: { shove: 25.1, raise: 18.1, check: 56.9 }, hvR: { shove: 35.2, call: 36, fold: 28.7 } }, 11: X11, 15: X15 },
+               egal: { 5: { hvL: { shove: 52.2, check: 47.8 }, hvR: { shove: 41.7, call: 44.8, fold: 13.5 } }, 8: { hvL: { shove: 27.2, raise: 17.1, check: 55.7 }, hvR: { shove: 36.2, call: 37, fold: 26.9 } }, 11: X11, 15: X15 },
+               gros: { 5: { hvL: { shove: 55.8, check: 44.2 }, hvR: { shove: 43.5, call: 48, fold: 8.5 } }, 8: { hvL: { shove: 29.6, raise: 16.2, check: 54.2 }, hvR: { shove: 37.3, call: 38.6, fold: 24.1 } }, 11: X11, 15: X15 } }; })(),
     // BvB, toi SB (BTN fold) face à la BB
     bO: { rec: { 10: { shove: 39.8, raise: 13.5, limp: 14.7, fold: 32 }, 12: { shove: 30.3, raise: 1.9, limp: 26.7, fold: 41.1 }, 15: { shove: 21.2, raise: 24.3, limp: 31.5, fold: 23 } },
           reg: { 15: { shove: 22.9, raise: 11.8, limp: 36.5, fold: 28.8 } } },
@@ -16577,6 +16582,7 @@ try {
         if (!bvb && me === 'BB') {
           if (S.kind === 'rec') { ['hvL', 'hvR', 'hvS'].forEach(k => use(k, p => {
               if (k === 'hvS') { const r = nlRng({ 5: NL2.ratio[rc]['5'], 8: NL2.ratio[rc]['8'], 11: NL2.ratio[rc]['11'] }, 'hvS', E); if (r) return nlUse(p, k, r.L, { src: `HU, SB récréatif, ${RAT[rc]}`, at: qTxt(r.q, E), who: S.who, fia: 'fiable' }); }
+              if (k === 'hvL' || k === 'hvR') { const B = NLT.hBr[rc], D = {}; Object.keys(B).forEach(d => D[d] = B[d][k]); const t = nlFrq(D, E); if (t) return nlTgt(p, t.T, { src: `HU, SB récréatif, ${RAT[rc]}`, at: qTxt(t.q, E) + ' (fréquences du solve)', who: S.who, fia: 'fiable' }); return; }
               const r = nlRng({ 5: NL.h5, 8: NL.h8, 11: NL.h11 }, k, Math.min(E, 13.5)); if (r && E <= 13.5) return nlUse(p, k, r.L, { src: 'HU, SB du field', at: qTxt(r.q, E), who: S.who, fia: 'fiable' });
               if (E > 13.5 && E <= 17.5 && NLT.hB15[k]) nlTgt(p, NLT.hB15[k], { src: 'HU, SB du field', at: '15 BB (fréquences du solve)', who: S.who, fia: 'fiable' }); })); }
           else if (S.kind === 'reg' && (S.typ === 'limpeur' || S.typ === 'shoveur')) ['hvL', 'hvS'].forEach(k => use(k, p => { const r = nlRng(NL2.reg[S.typ], k, E); if (r) nlUse(p, k, r.L, { src: `HU, reg ${S.typ} (${S.who})`, at: qTxt(r.q, E), fia: 'fiable' }); }));
