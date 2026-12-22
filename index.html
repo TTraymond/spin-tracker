@@ -10418,7 +10418,7 @@
         function labRender() {
             const box = document.getElementById('labBox'), hero = playerSelect.value; if (!box) return;
             if (!hero || !allParsedHands.length) { box.innerHTML = '<p class="text-slate-400 text-sm p-4">Importe tes HH et choisis ton pseudo.</p>'; return; }
-            let body = ''; try { body = LAB.seg === 'leak' ? labLeakHtml(hero) : LAB.seg === 'fs' ? labFsHtml(hero) : LAB.seg === 'tl' ? labTlHtml(hero) : LAB.seg === 'tool' ? labToolHtml(hero) : LAB.seg === 'todo' ? labTodoHtml(hero) : LAB.seg === 'tree' ? labTreeHtml(hero) : LAB.seg === 'mx' ? fxHtml(hero) : LAB.seg === 'trx' ? fxHtml(hero, { only: 'ex' }) : LAB.seg === 'gp' ? '' : labTrainHtml(hero); } catch (e) { console.error('lab', e); body = `<div class="text-rose-300 text-sm">${esc(e.message)}</div>`; }
+            let body = ''; try { body = LAB.seg === 'leak' ? labLeakHtml(hero) : LAB.seg === 'tests' ? labTestsHtml(hero) : LAB.seg === 'fs' ? labFsHtml(hero) : LAB.seg === 'tl' ? labTlHtml(hero) : LAB.seg === 'tool' ? labToolHtml(hero) : LAB.seg === 'todo' ? labTodoHtml(hero) : LAB.seg === 'tree' ? labTreeHtml(hero) : LAB.seg === 'mx' ? fxHtml(hero) : LAB.seg === 'trx' ? fxHtml(hero, { only: 'ex' }) : LAB.seg === 'gp' ? '' : labTrainHtml(hero); } catch (e) { console.error('lab', e); body = `<div class="text-rose-300 text-sm">${esc(e.message)}</div>`; }
             box.innerHTML = labNavHtml() + (LAB.seg === 'gp' ? '' : `<div class="pc">${body}</div>`); labGpSync();
             clearInterval(_labTm); const Q = LAB.q;
             if (LAB.seg === 'train' && Q && !Q.done && !Q.ans && Q.g === 'bc') { let t = 6; _labTm = setInterval(() => { t--; const el = document.getElementById('labTm'); if (el) el.textContent = t; if (t <= 0) { clearInterval(_labTm); if (LAB.q === Q && !Q.ans) labAnswer(null); } }, 1000); }
@@ -11727,13 +11727,74 @@ JSON :`;
                 P.appendChild(box); }; }
         document.addEventListener('change', e => { const s = e.target.closest('[data-voset]'); if (!s) return; if (s.dataset.voset === 'rate') VO.rate = +s.value; else VO.voice = s.value; voSave(); });
 
+        // ===================== 156. REGISTRE DES TESTS EN JEU (tu testes une ligne, l'app compte les réponses du field) =====================
+        const TSTD = [
+            { k: 'obf', t: 'Overbet flop · pot limpé HU', d: 'Tu limpes en SB, la BB checke, il checke au flop, tu mises plus d’un pot sans être à tapis (cible : 3 BB).', why: 'S’il paie trop : overbet en valeur seulement. S’il folde beaucoup : overbet en bluff aussi.' },
+            { k: 'obt', t: 'Overbet turn · à deux', d: 'À deux à la turn, tu mises plus d’un pot (hors tapis).', why: 'Même lecture qu’au flop, sur une rue où les joueurs défendent souvent mal.' },
+            { k: 'xrf', t: 'Check-raise flop', d: 'Tu checkes au flop, il mise, tu relances.', why: 'S’il folde beaucoup, ton check-raise bluff devient rentable ; s’il paie, garde-le pour la valeur.' },
+            { k: 'mrv', t: 'Mise mini river', d: 'À deux à la river, tu mises 35 % du pot ou moins.', why: 'S’il paie large, la petite mise river fait payer tes mains moyennes.' },
+            { k: 'dkf', t: 'Donk flop', d: 'Il a relancé préflop, tu as payé, tu mises le premier au flop.', why: 'Mesure s’il sait défendre quand on lui prend l’initiative.' },
+            { k: 'rld', t: 'Relance de son lead au flop', d: 'Il mise le premier au flop (petite mise, 60 % du pot ou moins), tu relances.', why: 'S’il folde souvent, relance ses leads en bluff avec tes tirages ; s’il paie, relance surtout pour la valeur.' },
+            { k: 'pfs', t: 'Petite mise flop · pot relancé', d: 'Pot relancé préflop, à deux au flop, tu mises 35 % du pot ou moins.', why: 'S’il folde déjà à la petite mise, inutile de miser plus gros en bluff.' },
+            { k: 'brt', t: 'Barrel turn après call flop', d: 'Tu as misé le flop, il a payé, tu remises la turn.', why: 'S’il lâche souvent à la turn, le double barrel en bluff rapporte ; sinon garde-le pour la valeur.' },
+            { k: 'obr', t: 'Overbet river · à deux', d: 'À deux à la river, tu mises plus d’un pot (tapis compris).', why: 'S’il paie trop, overbet river en valeur seulement ; s’il folde beaucoup, il devient une arme de bluff.' },
+            { k: 'lrp', t: 'Limp-relance préflop', d: 'Tu limpes, il relance (iso), tu relances à nouveau.', why: 'Montre si le field lâche face au limp piège, ou s’il paie et va à tapis.' },
+            { k: 'iss', t: 'Iso petit face à un limp (≤ 3 BB)', d: 'Il limpe, tu relances à 3 BB ou moins. Réponse du limpeur.', why: 'Compare avec l’iso gros : si la taille ne change pas sa défense, iso petit avec tes mains de valeur.' },
+            { k: 'isb', t: 'Iso gros face à un limp (> 3 BB)', d: 'Il limpe, tu relances à plus de 3 BB (hors tapis). Réponse du limpeur.', why: 'Si l’iso gros le fait folder nettement plus, il devient l’arme de bluff et de protection.' }];
+        const TST = (() => { try { return { from: '2026/12/22', ...JSON.parse(localStorage.getItem('spTests') || '{}') }; } catch (e) { return { from: '2026/12/22' }; } })();
+        const tstSave = () => { try { localStorage.setItem('spTests', JSON.stringify({ from: TST.from })); } catch (e) { } };
+        let _tstC = null;
+        const tstRx = /^(.+?) (folds|checks|calls|bets|raises)(?: (\d+))?(?: to (\d+))?( and is all-in)?/;
+        const tstA = L => (L || []).map(l => { const m = tstRx.exec(l); return m ? { p: m[1], a: m[2], v: +(m[4] || m[3] || 0), to: !!m[4], ai: !!m[5] } : null; }).filter(Boolean);
+        function tstScan(hero) { const key = hero + '|' + allParsedHands.length + '|' + TST.from; if (_tstC && _tstC.k === key) return _tstC.r;
+            const N = {}; allParsedHands.forEach(h => (h.players || []).forEach(p => N[p] = (N[p] || 0) + 1));
+            const R = Object.fromEntries(TSTD.map(t => [t.k, { n: 0, f: 0, c: 0, r: 0, rec: { n: 0, f: 0 }, reg: { n: 0, f: 0 }, net: 0, sd: [] }]));
+            for (const h of allParsedHands) { const pl = h.players || []; if (!pl.includes(hero) || String(h.date || '') < TST.from) continue; const bb = +h.bb || bbOf(h); if (!bb) continue;
+                const put = {}; let pot = 0; (h.blinds || []).forEach(l => { const m = /^(.+?) posts (?:small|big) blind (\d+)/.exec(l); if (m) { put[m[1]] = +m[2]; pot += +m[2]; } });
+                const alive = new Set(pl), pre = tstA(h.preflop); let aggr = null;
+                const street = (A, cur) => { const st = { ...cur }; const ev = []; for (const x of A) { const before = pot; if (x.a === 'folds') alive.delete(x.p); else if (x.a === 'calls' || x.a === 'bets') { st[x.p] = (st[x.p] || 0) + x.v; pot += x.v; } else if (x.a === 'raises') { const add = x.v - (st[x.p] || 0); st[x.p] = x.v; pot += add; } ev.push({ ...x, pot: before }); } return ev; };
+                const PE = street(pre, put); pre.forEach(x => { if (x.a === 'raises') aggr = x.p; });
+                const sdOf = v => { for (const l of h.showdown || []) { const m = new RegExp('^' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' shows \\[([^\\]]+)\\]').exec(l); if (m) return m[1]; } return null; };
+                const hit = (k, i, A, who) => { const resp = A.slice(i + 1).find(y => who ? y.p === who : y.p !== hero); if (!resp) return; const v = resp.p, o = R[k]; o.n++; const kind = resp.a === 'folds' ? 'f' : resp.a === 'calls' ? 'c' : 'r'; o[kind]++;
+                    const g = (N[v] || 0) >= 60 ? o.reg : o.rec; g.n++; if (kind === 'f') g.f++; try { o.net += vhNet(h, hero); } catch (e) { }
+                    if (kind !== 'f') { const c = sdOf(v); if (c) o.sd.push({ c, b: (h.board || '').toString().slice(0, 14), d: h.date }); } };
+                const preRaise = pre.some(x => x.a === 'raises'), pre2 = pl.length === 2 || alive.size === 2;
+                { const fv = PE.findIndex(x => x.a !== 'folds'); const lim = fv >= 0 && PE[fv].a === 'calls' && PE[fv].p !== hero ? PE[fv].p : null;
+                  if (lim) { const ri = PE.findIndex((x, j) => j > fv && x.p === hero && x.a === 'raises' && PE.slice(fv + 1, j).every(y => y.a !== 'raises')); if (ri >= 0 && !PE[ri].ai) hit(PE[ri].v / bb <= 3.05 ? 'iss' : 'isb', ri, PE, lim); }
+                  const hl = PE.findIndex(x => x.p === hero && x.a === 'calls' && PE.slice(0, PE.indexOf(x)).every(y => y.a !== 'raises')); if (hl >= 0) { const iso = PE.findIndex((x, j) => j > hl && x.a === 'raises' && x.p !== hero); if (iso >= 0) { const lr = PE.findIndex((x, j) => j > iso && x.p === hero && x.a === 'raises'); if (lr >= 0) hit('lrp', lr, PE, PE[iso].p); } } }
+                // flop
+                const aF = alive.size, F = street(tstA(h.flop), {}); if (F.length) {
+                    const hi = F.findIndex(x => x.p === hero && x.a === 'bets');
+                    if (hi >= 0 && pl.length === 2 && !preRaise && F[hi].v >= 1.2 * F[hi].pot && !F[hi].ai && F.slice(0, hi).every(x => x.a === 'checks')) hit('obf', hi, F);
+                    const xr = F.findIndex((x, j) => x.p === hero && x.a === 'raises' && F.slice(0, j).some(y => y.p === hero && y.a === 'checks') && F.slice(0, j).some(y => y.p !== hero && y.a === 'bets')); if (xr >= 0) hit('xrf', xr, F);
+                    if (hi >= 0 && aggr && aggr !== hero && F.slice(0, hi).every(x => x.a === 'checks' && x.p !== aggr)) hit('dkf', hi, F);
+                    const lb = F.findIndex(x => x.p !== hero && x.a === 'bets'); if (lb >= 0 && F.slice(0, lb).every(x => x.a === 'checks') && F[lb].v <= .6 * F[lb].pot) { const rr = F.findIndex((x, j) => j > lb && x.p === hero && x.a === 'raises'); if (rr >= 0 && F.slice(lb + 1, rr).every(y => y.a !== 'raises')) hit('rld', rr, F, F[lb].p); }
+                    if (hi >= 0 && preRaise && aF === 2 && F[hi].v <= .35 * F[hi].pot && !F[hi].ai && F.slice(0, hi).every(x => x.a === 'checks') && pl.filter(p => F.some(y => y.p === p) || p === hero).length >= 2) hit('pfs', hi, F); }
+                const fBet = F.length ? F.findIndex(x => x.p === hero && x.a === 'bets') : -1, fCall = fBet >= 0 ? F.slice(fBet + 1).find(y => y.p !== hero && y.a === 'calls') : null;
+                const aT = alive.size, T = street(tstA(h.turn), {}); if (T.length && aT === 2) { const ti = T.findIndex(x => x.p === hero && x.a === 'bets'); if (ti >= 0 && T[ti].v >= 1.2 * T[ti].pot && !T[ti].ai) hit('obt', ti, T); if (ti >= 0 && fCall && !F.slice(fBet + 1).some(y => y.a === 'raises')) hit('brt', ti, T, fCall.p); }
+                const aV = alive.size, V = street(tstA(h.river), {}); if (V.length && aV === 2) { const vi = V.findIndex(x => x.p === hero && x.a === 'bets'); if (vi >= 0 && V[vi].v <= .35 * V[vi].pot) hit('mrv', vi, V); if (vi >= 0 && V[vi].v >= 1.2 * V[vi].pot) hit('obr', vi, V); } }
+            _tstC = { k: key, r: R }; return R; }
+        function labTestsHtml(hero) { const R = tstScan(hero), pc = (a, b) => b ? Math.round(100 * a / b) + ' %' : '—';
+            const froms = [['2026/12/22', 'Depuis le 22/12/2026'], ['2026/01/01', 'Depuis le 1er janvier'], ['0000', 'Toute ta base']];
+            const cards = TSTD.map(t => { const o = R[t.k], ok = o.n >= 100, w = Math.min(100, o.n);
+                return `<div class="rounded-2xl border ${ok ? 'border-emerald-400/50 bg-emerald-500/10' : 'border-white/10 bg-slate-900/60'} p-3"><div class="flex items-baseline justify-between gap-2"><div class="font-black">${t.t}</div><div class="text-xs ${ok ? 'text-emerald-300 font-bold' : 'text-slate-400'}">${ok ? '✓ Assez de données : on peut locker' : `${o.n} / 100`}</div></div>
+                    <div class="text-xs text-slate-400 mb-2">${t.d}</div><div class="h-2 rounded-full bg-slate-800 overflow-hidden mb-2"><div class="h-full ${ok ? 'bg-emerald-500' : 'bg-indigo-500'}" style="width:${w}%"></div></div>
+                    ${o.n ? `<div class="grid grid-cols-3 gap-2 text-center text-sm"><div class="rounded-lg bg-rose-500/15 p-1.5"><div class="text-[10px] uppercase text-slate-400">Fold</div><b>${pc(o.f, o.n)}</b></div><div class="rounded-lg bg-emerald-500/15 p-1.5"><div class="text-[10px] uppercase text-slate-400">Call</div><b>${pc(o.c, o.n)}</b></div><div class="rounded-lg bg-violet-500/15 p-1.5"><div class="text-[10px] uppercase text-slate-400">Relance</div><b>${pc(o.r, o.n)}</b></div></div>
+                    <div class="text-xs text-slate-300 mt-2">Fold des récréatifs ${pc(o.rec.f, o.rec.n)} (${o.rec.n}) · des regs ${pc(o.reg.f, o.reg.n)} (${o.reg.n}) · ton résultat sur ces coups (dépend des mains avec lesquelles tu l’as joué) : <b class="${o.net >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${(o.net / o.n >= 0 ? '+' : '') + (o.net / o.n).toFixed(2)} BB</b> par coup</div>
+                    ${o.sd.length ? `<div class="text-xs text-slate-400 mt-1">Ce qu’il montre quand il continue : ${o.sd.slice(-8).map(x => `<span class="font-mono text-slate-200">${esc(x.c)}</span>`).join(' · ')}</div>` : ''}
+                    ${o.n >= 30 && !ok ? `<div class="text-[11px] text-amber-300 mt-1">Tendance à confirmer (marge d’erreur encore ±${Math.round(100 / Math.sqrt(o.n))} points).</div>` : ''}` : '<div class="text-xs text-slate-500">Aucun coup trouvé sur la période.</div>'}
+                    <div class="text-[11px] text-slate-500 mt-2">${t.why}</div></div>`; }).join('');
+            return `<div class="rounded-2xl bg-slate-900/40 border border-white/10 p-3 mb-3"><div class="font-black text-lg">🧪 Tests en jeu</div><p class="text-xs text-slate-400 mb-2">Tu testes une ligne à la table, l’app compte les réponses du field dans tes mains. À 100 réponses, on la verrouille dans RocketSolver pour savoir sur quels flops et avec quelles mains elle rapporte. Conseils : toujours la même taille, un seul test à la fois par spot.</p>
+                <div class="flex flex-wrap gap-2 mb-3">${froms.map(([v, l]) => `<button data-tstfrom="${v}" class="min-h-[44px] px-3 rounded-xl text-sm font-bold ${TST.from === v ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-200'}">${l}</button>`).join('')}</div>
+                <div class="grid md:grid-cols-2 gap-3">${cards}</div></div>`; }
+        document.addEventListener('click', e => { const b = e.target.closest('[data-tstfrom]'); if (!b) return; TST.from = b.dataset.tstfrom; tstSave(); _tstC = null; try { labRender(); } catch (x) { } });
         // ===================== 99. POSTFLOP LAB : 4 ONGLETS =====================
         // S'entraîner · Où je perds · Stratégie (+ menu Plus) · Mes solves. LAB.seg reste la vue précise ; le groupe s'en déduit.
         const LABG = [
             { k: 'train', l: '🎯 S\'entraîner', s: [['train', 'Exercices'], ['trx', 'Sur tes solves (types de main, construis ta range)']] },
             { k: 'lose', l: '🔍 Où je perds', s: [['tree', '🌳 Arbre de tes lignes'], ['gp', '📐 Par spot · toi, field, solveur'], ['leak', '🩹 Value ratée & bluffs abandonnés']] },
             { k: 'strat', l: '📚 Stratégie', s: [['mx', '🧩 Matrice & familles']], plus: [['tl', '👁 Tells de taille'], ['tool', '🧮 Outils']] },
-            { k: 'solves', l: '🗂 Mes solves', s: [['todo', 'Spots à solver & imports'], ['fs', '📋 Fiche node-lock (field)']] }];
+            { k: 'solves', l: '🗂 Mes solves', s: [['todo', 'Spots à solver & imports'], ['fs', '📋 Fiche node-lock (field)'], ['tests', '🧪 Tests en jeu']] }];
         const labGrpOf = seg => LABG.find(g => g.s.some(x => x[0] === seg) || (g.plus || []).some(x => x[0] === seg)) || LABG[0];
         const LABN = { last: {}, plus: false };
         function labNavHtml() { const G = labGrpOf(LAB.seg); LABN.last[G.k] = LAB.seg; const inPlus = (G.plus || []).some(x => x[0] === LAB.seg);
@@ -12494,7 +12555,7 @@ onmessage=e=>{const j=e.data;postMessage({key:j.key,r:mc(j.h,j.v,j.b,j.n)});};`;
                 <div class="flex items-center justify-between"><div class="text-xs uppercase font-bold text-indigo-300 tracking-wider">Préflop · tes charts + le solveur, ajustés à l'adversaire choisi</div><button data-arx="snd" class="min-h-[40px] px-3 rounded-lg bg-slate-800 text-xs font-bold">${arxS().snd ? '🔊 Son activé' : '🔇 Son coupé'}</button></div>
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-2">${['tt', 'mi', 'fr', 'gl', 'cf', 'sv'].map(mine).join('')}</div>
                 <div class="text-xs uppercase font-bold text-indigo-300 tracking-wider">Postflop · tes solves GTO+ ${hasP ? '' : '<span class="normal-case font-normal text-slate-500">(importe tes fichiers dans Postflop Lab → Mes solves)</span>'}</div>
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-2">${['ttq', 'miq', 'fa', ...(ARX_G.fq ? ['fq'] : [])].map(mine).join('')}</div>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-2">${['fx', 'ttq', 'miq', 'fa', ...(ARX_G.fq ? ['fq'] : [])].map(mine).join('')}</div>
                 <div class="text-xs uppercase font-bold text-indigo-300 tracking-wider">Lire les joueurs et tes leaks</div>
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-2">${card('guess', '🕵️ Devine le profil', 'Lis un joueur réel, puis ajuste-toi contre lui', arc.best.guess ? 'Record ' + arc.best.guess + ' / 300' : '', `onclick="arcSel('guess')"`)}${card('daily', '🎯 Défi du jour', 'Un de tes 3 principaux leaks, 10 spots', arc.dailyDone === arcDay() ? '✅ fait' : '', `onclick="arcSel('daily')"`)}</div>`;
             grid.replaceWith(wrap);
@@ -12582,6 +12643,72 @@ onmessage=e=>{const j=e.data;postMessage({key:j.key,r:mc(j.h,j.v,j.b,j.n)});};`;
             else if (ARX.g === 'fa' && s.r && s.r.wait && sp) { e.preventDefault(); arxFaNext(); }
             else if (ARX.g === 'fr' && s.r) { if (sp) { e.preventDefault(); s.r.done ? arxFrNext() : arxFrOk(); } } });
 
+        // ---------- jeu : FLOP EXPRESS (famille au chrono, puis plan contre le field sur tes solves RocketSolver) ----------
+        const FX9 = { k: 'fam', st: null, tm: 0, adv: 0 };
+        const fx9Deck = () => { const D = []; for (const r of TX_RK) for (const s of 'cdhs') D.push(r + s); return D; };
+        const fx9Deal = () => { const D = fx9Deck(), o = []; while (o.length < 3) { const c = D.splice((Math.random() * D.length) | 0, 1)[0]; o.push(c); } return o.sort((a, b) => TX_RK.indexOf(b[0]) - TX_RK.indexOf(a[0])); };
+        const fx9Mult = c => Math.min(5, 1 + Math.floor(c / 5));
+        // la règle qui fait basculer ce flop dans sa famille (expliquée après une erreur)
+        function fx9Why(cs, fam) { const r = cs.map(c => TX_RK.indexOf(c[0])).sort((x, y) => y - x), ns = new Set(cs.map(c => c[1])).size, hi = cs[0][0];
+            if (fam === 'mono') return 'trois cartes de la même couleur';
+            if (fam === 'ph' || fam === 'pb') return `flop pairé, paire de ${TX_RK[r[1]]} (${fam === 'ph' ? 'T ou plus' : '9 ou moins'})`;
+            const conn = r[0] - r[2] <= 4 || (r[0] === 12 && r[1] <= 3), why = ns === 2 ? 'deux cartes de la même couleur' : conn ? (r[0] === 12 && r[1] <= 3 ? 'As avec deux cartes ≤ 5 (quinte par en bas)' : 'cartes connectées (écart ≤ 4)') : 'trois couleurs, cartes éloignées';
+            if (fam === 'mb') return `carte haute ${hi}, donc T et moins`;
+            return `carte haute ${hi === 'A' ? 'As' : hi} · ${why}`; }
+        const FX9_SIT = {
+            xb: { q: 'Il checke. Toi (SB), avec ta range :', A: ['75 % du pot', 'Mise 1 BB', 'Check'], col: ['#7c3aed', '#2563eb', '#059669'] },
+            vl: { q: 'Il mise 1 BB (il parle en premier). Toi :', A: ['Relance', 'Call', 'Fold'], col: ['#7c3aed', '#059669', '#e11d48'] },
+            vr: { q: 'Tu as misé 1 BB, il relance. Toi :', A: ['Tapis', 'Call', 'Fold'], col: ['#7c3aed', '#059669', '#e11d48'] } };
+        function fx9Q() { const D = window.PF54 && window.pf54Data; if (!D) return null; for (let t = 0; t < 60; t++) { const cs = fx9Deal(), fam = txFamOf3(cs), E = [9, 10, 11, 12, 13, 14, 15, 16][(Math.random() * 8) | 0], P = window.pf54Data(fam, E); if (!P) continue;
+                const sk = ['xb', 'xb', 'vl', 'vr'][(Math.random() * 4) | 0], f = P.d[sk]; if (!f) continue; const best = f.indexOf(Math.max(...f)); return { cs, fam, E, P, sk, f, best, g: sk === 'xb' ? P.d.g.xb : null, t0: Date.now() }; } return null; }
+        function fx9Stop() { clearInterval(FX9.tm); clearTimeout(FX9.adv); }
+        function fx9Start(mode) { arxStopAll(); fx9Stop(); FX9.k = mode; const s = { g: 'fx', mode, run: true, score: 0, combo: 0, maxc: 0, ok: 0, tot: 0, err: {}, t: mode === 'fam' ? 60 : 0, lives: 3, q: null, wait: false, last: null };
+            if (mode === 'plan' && !fx9Q()) { arcToast('Les solves postflop RocketSolver ne sont pas chargés.'); return; }
+            ARX.st = s; fx9Next(true); arxSfx('start');
+            if (mode === 'fam') FX9.tm = setInterval(() => { const st = ARX.st; if (!st || st.g !== 'fx' || !st.run) { fx9Stop(); return; } st.t = Math.max(0, st.t - .1); if (st.t <= 5 && Math.abs(st.t - Math.round(st.t)) < .05 && st.t > 0) arxSfx('tick'); if (st.t <= 0) return fx9End(); fx9Hud(); }, 100);
+            else FX9.tm = setInterval(() => { const st = ARX.st; if (!st || st.g !== 'fx' || !st.run || st.wait || !st.q) return; const el = (Date.now() - st.q.t0) / 1000, left = 10 - el; if (left <= 3 && Math.abs(left - Math.round(left)) < .05 && left > 0) arxSfx('tick'); if (left <= 0) fx9Ans(-1); else fx9Hud(); }, 100);
+            arxRender(); }
+        function fx9Next(first) { const s = ARX.st; if (!s) return; s.wait = false; s.last = null;
+            if (s.mode === 'fam') { const cs = fx9Deal(); s.q = { cs, fam: txFamOf3(cs), t0: Date.now() }; } else { s.q = fx9Q(); if (!s.q) return fx9End(); }
+            if (!first) arxRender(); }
+        function fx9Ans(v) { const s = ARX.st; if (!s || !s.run || s.wait || !s.q) return; const q = s.q, dt = (Date.now() - q.t0) / 1000; s.tot++;
+            if (s.mode === 'fam') { const ok = v === q.fam; if (ok) { s.combo++; s.ok++; const pts = 10 * fx9Mult(s.combo) + (dt < 2 ? 5 : 0); s.score += pts; s.last = { ok, pts, fast: dt < 2 }; arxSfx('ok', s.combo); if (s.combo % 5 === 0) arxSfx('level'); }
+                else { s.combo = 0; s.t = Math.max(0, s.t - 5); s.err[q.fam] = (s.err[q.fam] || 0) + 1; s.last = { ok, v, pts: 0 }; arxSfx('bad'); }
+                s.maxc = Math.max(s.maxc, s.combo); s.wait = true; arxRender(); FX9.adv = setTimeout(() => { if (ARX.st === s && s.run) fx9Next(); }, ok ? 450 : 1600); return; }
+            const fv = v >= 0 ? q.f[v] : 0, ok = v === q.best, part = !ok && fv >= 25; s.last = { v, ok, part, fv };
+            if (ok) { s.combo++; s.ok++; s.score += 10 * fx9Mult(s.combo) + (dt < 4 ? 5 : 0); arxSfx('ok', s.combo); if (s.combo % 5 === 0) arxSfx('level'); }
+            else if (part) { s.score += 5; arxSfx('mix'); }
+            else { s.combo = 0; s.lives--; s.err[q.fam] = (s.err[q.fam] || 0) + 1; arxSfx('bad'); }
+            s.maxc = Math.max(s.maxc, s.combo); s.wait = true; arxRender(); if (s.lives <= 0) { FX9.adv = setTimeout(() => fx9End(), 1800); return; } if (ok) FX9.adv = setTimeout(() => { if (ARX.st === s && s.run && s.wait) fx9Next(); }, 1400); }
+        function fx9End() { const s = ARX.st; if (!s || s.g !== 'fx' || !s.run) return; fx9Stop(); s.run = false; s.done = true; s.rec = arxRecord('fx', s.mode, s.mode === 'fam' ? 'Flop express · familles' : 'Flop express · plan', s.score, { n: s.tot, ok: s.ok }); arxRender(); }
+        function fx9Hud() { const s = ARX.st, h = document.getElementById('fx9hud'); if (!h || !s) return; const bar = s.mode === 'fam' ? s.t / 60 : s.q && !s.wait ? Math.max(0, 1 - (Date.now() - s.q.t0) / 10000) : 1;
+            const b = document.getElementById('fx9bar'); if (b) { b.style.width = (100 * bar) + '%'; b.style.background = bar < .25 ? '#e11d48' : bar < .5 ? '#f59e0b' : '#10b981'; }
+            const tt = document.getElementById('fx9t'); if (tt && s.mode === 'fam') tt.textContent = Math.ceil(s.t) + ' s'; }
+        function fx9Render() { const el = document.getElementById('arc-play'); if (!el) return; const s = ARX.st;
+            const glow = 'text-shadow:0 0 12px rgba(250,204,21,.6)';
+            if (!s || s.g !== 'fx') { el.innerHTML = `<div class="font-black text-xl">⚡ Flop express</div><p class="text-xs text-slate-400 mb-3">Deux jeux pour que la lecture du flop devienne un réflexe : d'abord reconnaître sa famille, puis savoir quoi faire contre le field (tes solves RocketSolver du pot limpé HU, toi en SB).</p>
+                <div class="grid md:grid-cols-2 gap-3"><div class="rounded-2xl border border-indigo-400/40 bg-indigo-500/10 p-3"><div class="font-black">🃏 Familles au chrono</div><div class="text-xs text-slate-300 mb-2">60 s. Range un maximum de flops dans leur famille. Combo ×2 à ×5, bonus si tu réponds en moins de 2 s, −5 s par erreur. Touches 1 à 8.</div><button data-fx9go="fam" class="min-h-[52px] w-full rounded-2xl font-black text-white bg-indigo-600 text-lg">▶ Jouer</button>${arxRecHtml('fx', 'fam')}</div>
+                <div class="rounded-2xl border border-emerald-400/40 bg-emerald-500/10 p-3"><div class="font-black">🎯 Plan au flop · 3 vies</div><div class="text-xs text-slate-300 mb-2">Un flop, un tapis, une situation : choisis l'action principale contre le field. 10 s par flop. Une action jouée au moins 25 % du temps sauve la vie (5 points). Touches 1 à 3.</div><button data-fx9go="plan" class="min-h-[52px] w-full rounded-2xl font-black text-white bg-emerald-600 text-lg">▶ Jouer</button>${arxRecHtml('fx', 'plan')}</div></div>`; return; }
+            if (s.done) { const er = Object.entries(s.err).sort((a, b) => b[1] - a[1]).slice(0, 3); el.innerHTML = `<div class="rounded-2xl bg-slate-900 border border-amber-400/40 p-5 text-center"><div class="text-xs uppercase tracking-widest text-slate-400">Game over</div><div class="text-5xl font-black text-amber-300 my-2" style="${glow}">${s.score}</div>${s.rec ? '<div class="text-amber-300 font-black text-lg animate-pulse">🏆 NOUVEAU RECORD !</div>' : `<div class="text-xs text-slate-400">Record : ${arxBest('fx', s.mode)}</div>`}
+                <div class="text-sm text-slate-300 mt-2">${s.ok} / ${s.tot} justes · meilleur combo ${s.maxc}</div>${er.length ? `<div class="text-xs text-rose-300 mt-2">À revoir : ${er.map(([f, n]) => `${TXFK[f].l} (${n})`).join(' · ')}</div>` : ''}
+                <div class="flex justify-center gap-2 mt-4"><button data-fx9go="${s.mode}" class="min-h-[52px] px-8 rounded-2xl font-black text-white bg-indigo-600">↻ Rejouer [Espace]</button><button data-arx="setup" class="min-h-[52px] px-4 rounded-2xl bg-slate-700 font-bold">Menu</button></div></div>`; return; }
+            const q = s.q, la = s.last, m = fx9Mult(s.combo);
+            const hud = `<div id="fx9hud" class="flex items-center gap-3 mb-2"><div class="text-3xl font-black text-amber-300 tabular-nums" style="${glow}">${s.score}</div>${s.combo >= 5 ? `<div class="px-2 py-1 rounded-lg bg-fuchsia-600 text-white font-black text-sm">×${m}</div>` : ''}<div class="text-sm text-slate-300">combo ${s.combo}</div>${s.mode === 'fam' ? `<div id="fx9t" class="ml-auto text-xl font-black tabular-nums">${Math.ceil(s.t)} s</div>` : `<div class="ml-auto text-xl">${'❤️'.repeat(Math.max(0, s.lives))}${'🖤'.repeat(3 - Math.max(0, s.lives))}</div>`}<button data-fx9stop="1" class="min-h-[40px] px-3 rounded-lg bg-slate-700 text-xs font-bold">Stop</button></div><div class="h-2 rounded-full bg-slate-800 mb-3 overflow-hidden"><div id="fx9bar" class="h-full" style="width:100%;background:#10b981"></div></div>`;
+            const flash = la ? (la.ok ? 'border-emerald-400 bg-emerald-500/15' : la.part ? 'border-amber-400 bg-amber-500/10' : 'border-rose-500 bg-rose-500/15') : 'border-white/10 bg-slate-900';
+            const board = `<div class="rounded-2xl border-2 ${flash} p-4 text-center transition-colors">${s.mode === 'plan' ? `<div class="text-xs text-slate-300 mb-1">Pot limpé HU · <b>${q.E} BB</b> · toi SB contre la BB du field</div>` : ''}<div class="arx-cards arx-big">${cardsH(q.cs.join(' '))}</div>${la && s.mode === 'fam' ? `<div class="mt-2 font-black ${la.ok ? 'text-emerald-300' : 'text-rose-300'}">${la.ok ? `<span class="animate-pulse">+${la.pts}${la.fast ? ' ⚡ rapide' : ''}${s.combo >= 5 && s.combo % 5 === 0 ? ' · combo ×' + fx9Mult(s.combo) + ' !' : ''}</span>` : `✗ ${TXFK[q.fam].l} : ${esc(fx9Why(q.cs, q.fam))} · −5 s`}</div>` : ''}</div>`;
+            let pad = '';
+            if (s.mode === 'fam') pad = `<div class="grid grid-cols-4 gap-2 mt-3">${TXFAM.map((f, i) => `<button data-fx9a="${f.k}" data-key="${i + 1}" ${s.wait ? 'disabled' : ''} class="min-h-[60px] rounded-2xl font-black text-sm md:text-base ${s.wait && f.k === q.fam ? 'bg-emerald-600 text-white' : s.wait && la && la.v === f.k ? 'bg-rose-700 text-white' : 'bg-slate-800 text-slate-100 active:scale-95'}"><span class="text-[11px] opacity-60 mr-1">${i + 1}</span>${f.l}</button>`).join('')}</div>`;
+            else { const S = FX9_SIT[q.sk]; pad = `<div class="text-sm font-bold mt-3 mb-2">${S.q}</div><div class="grid grid-cols-3 gap-2">${S.A.map((a, i) => `<button data-fx9a="${i}" data-key="${i + 1}" ${s.wait ? 'disabled' : ''} class="min-h-[64px] rounded-2xl font-black text-base ${s.wait ? (i === q.best ? 'ring-4 ring-emerald-400' : la && la.v === i && !la.ok ? 'ring-4 ring-rose-500' : 'opacity-60') : 'active:scale-95'}" style="background:${S.col[i]};color:#fff"><span class="text-[11px] opacity-70 mr-1">${i + 1}</span>${a}${s.wait ? `<div class="text-xs font-bold opacity-90">${Math.round(q.f[i])} %</div>` : ''}</button>`).join('')}</div>`;
+                if (s.wait) { const g = q.g ? ` · GTO : ${S.A.map((a, i) => `${a.toLowerCase()} ${Math.round(q.g[i])} %`).join(', ')}` : ''; pad += `<div class="mt-2 rounded-xl border ${la.ok ? 'border-emerald-500/40 bg-emerald-500/10' : la.part ? 'border-amber-500/40 bg-amber-500/10' : 'border-rose-500/40 bg-rose-500/10'} p-3 text-sm">${la.ok ? '✓ Bonne lecture' : la.part ? `~ Jouable (${Math.round(la.fv)} %), mais le plus fréquent contre le field est <b>${S.A[q.best]}</b>` : la.v < 0 ? `⏱ Trop tard : contre le field, <b>${S.A[q.best]}</b>` : `✗ Contre le field : <b>${S.A[q.best]}</b>`}. Famille <b>${TXFK[q.fam].l}</b> (${esc(fx9Why(q.cs, q.fam))})${g}.${q.P.far ? ` <span class="text-slate-400">${esc(q.P.far)}</span>` : ''}${la.ok ? '' : `<div class="mt-2 flex justify-end"><button data-fx9n="1" class="min-h-[48px] px-6 rounded-xl bg-indigo-600 text-white font-bold">Suivant [Espace]</button></div>`}</div>`; } }
+            el.innerHTML = hud + board + pad; fx9Hud(); }
+        ARX_G.fx = { t: '⚡ Flop express', d: 'Famille au chrono, puis plan contre le field', grp: 'post', render: fx9Render, start: () => fx9Start(FX9.k || 'fam') };
+        { const _sa = arxStopAll; arxStopAll = function () { fx9Stop(); return _sa.apply(this, arguments); }; }
+        document.addEventListener('click', e => { if (!e.target.closest('#arc-box')) return; const g = e.target.closest('[data-fx9go]'); if (g) { fx9Start(g.dataset.fx9go); return; }
+            const a = e.target.closest('[data-fx9a]'); if (a && !a.disabled) { const s = ARX.st; fx9Ans(s && s.mode === 'plan' ? +a.dataset.fx9a : a.dataset.fx9a); return; } if (e.target.closest('[data-fx9n]')) fx9Next(); if (e.target.closest('[data-fx9stop]')) fx9End(); });
+        document.addEventListener('keydown', e => { if (ARX.g !== 'fx' || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return; const s = ARX.st, k = e.key, sp = k === ' ' || k === 'Enter';
+            if (s && s.done && sp) { e.preventDefault(); fx9Start(s.mode); return; } if (!s || !s.run) return;
+            if (s.wait) { if (sp && s.mode === 'plan' && s.last && !s.last.ok) { e.preventDefault(); fx9Next(); } return; }
+            const b = document.querySelector(`#arc-box [data-fx9a][data-key="${k}"]:not([disabled])`); if (b) { e.preventDefault(); b.click(); } });
         // ===================== 106. TRAINER GTO : MAINS COMPLÈTES SUR LA TABLE VIRTUELLE (préflop HU / 3-way + flop sur tes solves GTO+) =====================
         // Les adversaires jouent selon le profil choisi (GTO, field, groupe, joueur, un par siège ou table mélangée) ; chaque décision est notée contre ta charte ou contre la meilleure réponse,
         // avec la range du nœud, la fréquence et l'EV de chaque action.
@@ -16957,6 +17084,7 @@ try {
   function pf54Data(fam, E) { const m = PF54_MAP[fam]; if (!m) return null; const F = PF54[m[0]]; let w, far = m[1] ? 'famille voisine (' + F.fl + ')' : '';
     if (E <= 11) { w = 0; if (E < 9) far = far || `solve 11 BB (tu as ${Math.round(E * 10) / 10} BB)`; } else if (E >= 15) { w = 1; if (E > 17.5) far = far || `solve 15 BB (tu as ${Math.round(E * 10) / 10} BB)`; } else w = (E - 11) / 4;
     return { F, d: mx(F[11], F[15], w), far, at: w === 0 ? '11 BB' : w === 1 ? '15 BB' : `mélange 11/15 BB (${Math.round(E * 10) / 10} BB)` }; }
+  window.PF54 = PF54; window.pf54Data = pf54Data;
   window.pf54Html = function (C, hero) {
     try { if (!C || C.fmt !== 'HU' || C.rz !== -1) return ''; const P = pf54Data(C.fam, (C.eff || 0) + 1);
       const famL = (typeof TXFK !== 'undefined' && TXFK[C.fam] && TXFK[C.fam].l) || C.fam;
