@@ -7785,14 +7785,15 @@
             let tot = 0; for (let i = 0; i < n; i++) tot += r.mass[i]; if (tot < 1e-6) return null;
             const fm = sit.fmt || (_pfBvB ? 'BvB' : 'HU'), r0 = M0 && M0 !== M ? pfEV(k, S, M0.Q, only) : r, H0 = pfChart(fm, S, sit.node), H = ov && ov.P ? { P: ov.P, src: ov.src } : H0, noTh = H.src === 'aucune charte', Ph = {}; A.forEach(a => { Ph[a] = H.P[a] || new Float64Array(n); sc[a] = new Float64Array(n).fill(NaN); });
             if (noTh) A.forEach(a => Ph[a] = new Float64Array(n));
+            if (!noTh && A.includes('shove')) ['raise'].forEach(x => { if (!A.includes(x) && H.P[x]) { const s2 = new Float64Array(n); for (let i = 0; i < n; i++) s2[i] = (Ph.shove[i] || 0) + (H.P[x][i] || 0); Ph.shove = s2; } });
             // action que ta charte ne joue jamais à ce stack (ex. min-raise sous 11 BB en HU) : traitée comme estimée, seuil + 0,05 BB
             const one169 = new Float64Array(n).fill(1), mg = noTh ? null : pfMarg(Ph, sit.par ? pfParW(fm, S, sit.par) : one169, A), absent = {}; A.forEach(a => absent[a] = !!mg && mg[a] < .01);
             // ta range qui arrive ici (ta charte au nœud précédent) ; si ta charte n'y arrive presque jamais, toutes les mains restent affichées
-            const reach = (() => { if (!sit.par) return new Float64Array(n).fill(1); const r = pfParW(fm, S, sit.par); let a = 0, b = 0; for (let i = 0; i < n; i++) { a += r3W(i) * (r[i] || 0); b += r3W(i); } return a < .01 * b ? new Float64Array(n).fill(1) : r; })(), lam = PF_CFG.lam;
+            const raw0 = sit.par && !noTh ? pfParW(fm, S, sit.par) : null, reach = (() => { if (!sit.par) return new Float64Array(n).fill(1); const r = pfParW(fm, S, sit.par); let a = 0, b = 0; for (let i = 0; i < n; i++) { a += r3W(i) * (r[i] || 0); b += r3W(i); } return a < .01 * b ? new Float64Array(n).fill(1) : r; })(), lam = PF_CFG.lam;
             const rCom = A.includes('raise') && A.includes('shove') && pfRsz(sit.node) >= .25 * S;
             let G = 0, GW = 0, SW = 0, anch = 0; const share = {}, tshare = {}; A.forEach(a => { share[a] = 0; tshare[a] = 0; });
             for (let i = 0; i < n; i++) { if (!(r.mass[i] > 1e-12)) continue; let z = 0, mxP = 0; A.forEach(a => { z += Ph[a][i]; mxP = Math.max(mxP, Ph[a][i]); });
-                const has0 = !noTh && ((r0 && r0.mass[i] > 1e-12) || /^solveur/.test(H.src)); if (has0) anch++;
+                const fA = A.includes('fold') ? 'fold' : null, aS0 = A.reduce((x, y) => Ph[y][i] > Ph[x][i] ? y : x, A[0]), gF = fA && aS0 === fA ? Math.max(...A.map(a => a === fA ? -Infinity : r.ev[a][i] - r.ev[fA][i])) : 0, has0 = !noTh && z > 1e-9 && !(raw0 && !((raw0[i] || 0) >= .15)) && !(gF > (sit.par ? 1 : 2)) && ((r0 && r0.mass[i] > 1e-12) || /^solveur/.test(H.src)); if (has0) anch++;
                 // correction : contre la théorie, l'action principale de ta charte doit sortir devant (d'au moins lam × l'écart de fréquence) ; les EV absolues restent celles du modèle
                 const aS = A.reduce((x, y) => Ph[y][i] > Ph[x][i] ? y : x, A[0]);
                 A.forEach(a => { const d0 = a === aS || !has0 ? 0 : (isFinite(r0.ev[a][i]) ? r0.ev[a][i] : r.ev[a][i]) - (isFinite(r0.ev[aS][i]) ? r0.ev[aS][i] : r.ev[aS][i]), pen = a === aS || !has0 ? 0 : (mxP > 0 && Ph[a][i] >= .25 * mxP ? d0 : Math.max(0, d0)) + lam * (1 - (mxP > 0 ? Ph[a][i] / mxP : 0)) + ((sit.est && sit.est.includes(a)) || absent[a] ? .05 : 0); sc[a][i] = r.ev[a][i] - pen; });
@@ -16581,7 +16582,7 @@ try {
     ord.forEach((a, j) => { if (!rem.length) return; const ai = A.indexOf(a), oth = ord.slice(j + 1);
       if (!oth.length) { rem.forEach(i => best[i] = ai); return; }
       const need = Math.max(0, T[a] || 0) / tot * W; if (need <= 0) return;
-      const s = i => sc[a][i] - Math.max(...oth.map(o => sc[o][i])); rem.sort((x, y) => s(y) - s(x));
+      const othV = oth.filter((o, j) => (T[o] || 0) > 0 || j === oth.length - 1), s = i => sc[a][i] - Math.max(...othV.map(o => sc[o][i])); rem.sort((x, y) => s(y) - s(x));
       let acc = 0; const keep = []; rem.forEach(i => { if (acc + r3W(i) / 2 <= need) { best[i] = ai; acc += r3W(i); if (acc > need - .03 * W) gap[i] = .01; } else { if (acc > 0 && acc < need + .03 * W && keep.length < 4) gap[i] = .01; keep.push(i); } }); rem = keep; });
     p.nl = Object.assign({ best0: p.best, share0: { ...p.share }, mix: null, rest: null, d: 'T', v2: 1, tgt: 1 }, info); p.best = best; p.gap = gap;
     const sh = {}; A.forEach(a => sh[a] = 0); let SW = 0; for (let i = 0; i < n; i++) if (best[i] >= 0 && p.mass[i] > 1e-12) { sh[A[best[i]]] += r3W(i); SW += r3W(i); }
